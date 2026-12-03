@@ -5,7 +5,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const playwright = require("playwright");
 const { createReddit, USER } = require("./mock-reddit");
 
 const SCRIPT = fs.readFileSync(
@@ -16,7 +16,7 @@ const FAST = { minGapMs: 0, fallbackGapMs: 0, maxBackoffMs: 200 };
 
 let browser;
 before(async () => {
-  browser = await chromium.launch();
+  browser = await playwright[process.env.PDS_BROWSER || "chromium"].launch();
 });
 after(async () => {
   await browser.close();
