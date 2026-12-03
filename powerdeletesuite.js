@@ -45,171 +45,171 @@ var pd = {
     "My favorite season is autumn.",
     "I like playing board games.",
     "I enjoy star gazing.",
-"I love watching documentaries.",
-"I like making crafts.",
-"I enjoy attending concerts.",
-"My favorite food is sushi.",
-"I like trying new restaurants.",
-"I enjoy going to the beach.",
-"I love practicing mindfulness.",
-"I like learning about history.",
-"I enjoy playing the piano.",
-"My favorite drink is tea.",
-"I like volunteering in my community.",
-"I enjoy visiting museums.",
-"I love taking road trips.",
-"I like working on DIY projects.",
-"I enjoy playing with my pets.",
-"My favorite dessert is cheesecake.",
-"I like listening to audiobooks.",
-"I enjoy doing crossword puzzles.",
-"I love spending time in nature.",
-"I like visiting art galleries.",
-"I enjoy attending theater plays.",
-"My favorite flower is the sunflower.",
-"I like practicing meditation.",
-"I enjoy cooking new recipes.",
-"I love exploring national parks.",
-"I like collecting stamps.",
-"I enjoy attending festivals.",
-"My favorite tree is the oak.",
-"I like gardening in my backyard.",
-"I enjoy learning new skills.",
-"I love making pottery.",
-"I like watching wildlife.",
-"I enjoy going to farmers markets.",
-"My favorite animal is the dolphin.",
-"I like playing tennis.",
-"I enjoy going on picnics.",
-"I love watching the stars.",
-"I like bird watching.",
-"I enjoy making jewelry.",
-"My favorite place is the mountains.",
-"I like trying new hobbies.",
-"I enjoy going on adventures.",
+    "I love watching documentaries.",
+    "I like making crafts.",
+    "I enjoy attending concerts.",
+    "My favorite food is sushi.",
+    "I like trying new restaurants.",
+    "I enjoy going to the beach.",
+    "I love practicing mindfulness.",
+    "I like learning about history.",
+    "I enjoy playing the piano.",
+    "My favorite drink is tea.",
+    "I like volunteering in my community.",
+    "I enjoy visiting museums.",
+    "I love taking road trips.",
+    "I like working on DIY projects.",
+    "I enjoy playing with my pets.",
+    "My favorite dessert is cheesecake.",
+    "I like listening to audiobooks.",
+    "I enjoy doing crossword puzzles.",
+    "I love spending time in nature.",
+    "I like visiting art galleries.",
+    "I enjoy attending theater plays.",
+    "My favorite flower is the sunflower.",
+    "I like practicing meditation.",
+    "I enjoy cooking new recipes.",
+    "I love exploring national parks.",
+    "I like collecting stamps.",
+    "I enjoy attending festivals.",
+    "My favorite tree is the oak.",
+    "I like gardening in my backyard.",
+    "I enjoy learning new skills.",
+    "I love making pottery.",
+    "I like watching wildlife.",
+    "I enjoy going to farmers markets.",
+    "My favorite animal is the dolphin.",
+    "I like playing tennis.",
+    "I enjoy going on picnics.",
+    "I love watching the stars.",
+    "I like bird watching.",
+    "I enjoy making jewelry.",
+    "My favorite place is the mountains.",
+    "I like trying new hobbies.",
+    "I enjoy going on adventures.",
     "I love sailing on the lake.",
-"I like attending sports events.",
-"I enjoy taking dance classes.",
-"My favorite book is Pride and Prejudice.",
-"I like doing photography walks.",
-"I enjoy visiting historical sites.",
-"I love learning about astronomy.",
-"I like playing with children.",
-"I enjoy taking bubble baths.",
-"My favorite band is The Beatles.",
-"I like creating digital art.",
-"I enjoy practicing archery.",
-"I love watching animated movies.",
-"I like doing science experiments.",
-"I enjoy learning about marine life.",
-"My favorite snack is popcorn.",
-"I like building model airplanes.",
-"I enjoy doing tai chi.",
-"I love attending wine tastings.",
-"I like knitting scarves.",
-"I enjoy going to amusement parks.",
-"My favorite TV show is Friends.",
-"I like making homemade gifts.",
-"I enjoy exploring caves.",
-"I love listening to classical music.",
-"I like making soap.",
-"I enjoy trying new cuisines.",
-"My favorite superhero is Spider-Man.",
-"I like going to book clubs.",
-"I enjoy doing escape rooms.",
-"I love learning about different cultures.",
-"I like practicing calligraphy.",
-"I enjoy attending art workshops.",
-"My favorite fruit is mango.",
-"I like making candles.",
-"I enjoy playing frisbee.",
-"I love visiting botanical gardens.",
-"I like going to the zoo.",
-"I enjoy watching ballet.",
-"My favorite author is J.K. Rowling.",
-"I like practicing magic tricks.",
-"I enjoy rock climbing.",
-"I love learning about physics.",
-"I like doing community service.",
-"I enjoy making flower arrangements.",
-"My favorite comedian is Robin Williams.",
-"I like doing woodwork.",
-"I enjoy going on nature hikes.",
-"I love listening to jazz.",
-"I like playing with Legos.",
-"I enjoy attending live shows.",
-"My favorite instrument is the violin.",
-"I like learning new software.",
-"I enjoy doing pottery classes.",
-"I love participating in trivia nights.",
-"I like going to the planetarium.",
-"I enjoy learning about geology.",
-"My favorite holiday is Christmas.",
-"I like watching foreign films.",
-"I enjoy writing poetry.",
-"I love exploring abandoned places.",
+    "I like attending sports events.",
+    "I enjoy taking dance classes.",
+    "My favorite book is Pride and Prejudice.",
+    "I like doing photography walks.",
+    "I enjoy visiting historical sites.",
+    "I love learning about astronomy.",
+    "I like playing with children.",
+    "I enjoy taking bubble baths.",
+    "My favorite band is The Beatles.",
+    "I like creating digital art.",
+    "I enjoy practicing archery.",
+    "I love watching animated movies.",
+    "I like doing science experiments.",
+    "I enjoy learning about marine life.",
+    "My favorite snack is popcorn.",
+    "I like building model airplanes.",
+    "I enjoy doing tai chi.",
+    "I love attending wine tastings.",
+    "I like knitting scarves.",
+    "I enjoy going to amusement parks.",
+    "My favorite TV show is Friends.",
+    "I like making homemade gifts.",
+    "I enjoy exploring caves.",
+    "I love listening to classical music.",
+    "I like making soap.",
+    "I enjoy trying new cuisines.",
+    "My favorite superhero is Spider-Man.",
+    "I like going to book clubs.",
+    "I enjoy doing escape rooms.",
+    "I love learning about different cultures.",
+    "I like practicing calligraphy.",
+    "I enjoy attending art workshops.",
+    "My favorite fruit is mango.",
+    "I like making candles.",
+    "I enjoy playing frisbee.",
+    "I love visiting botanical gardens.",
+    "I like going to the zoo.",
+    "I enjoy watching ballet.",
+    "My favorite author is J.K. Rowling.",
+    "I like practicing magic tricks.",
+    "I enjoy rock climbing.",
+    "I love learning about physics.",
+    "I like doing community service.",
+    "I enjoy making flower arrangements.",
+    "My favorite comedian is Robin Williams.",
+    "I like doing woodwork.",
+    "I enjoy going on nature hikes.",
+    "I love listening to jazz.",
+    "I like playing with Legos.",
+    "I enjoy attending live shows.",
+    "My favorite instrument is the violin.",
+    "I like learning new software.",
+    "I enjoy doing pottery classes.",
+    "I love participating in trivia nights.",
+    "I like going to the planetarium.",
+    "I enjoy learning about geology.",
+    "My favorite holiday is Christmas.",
+    "I like watching foreign films.",
+    "I enjoy writing poetry.",
+    "I love exploring abandoned places.",
     "I like practicing martial arts.",
-"I enjoy doing mindfulness exercises.",
-"I love learning about space exploration.",
-"I like going to flea markets.",
-"I enjoy collecting vintage items.",
-"My favorite painter is Van Gogh.",
-"I like making origami.",
-"I enjoy going to car shows.",
-"I love learning about ancient civilizations.",
-"I like watching magic shows.",
-"I enjoy doing jigsaw puzzles.",
-"My favorite vegetable is broccoli.",
-"I like attending science fairs.",
-"I enjoy playing card games.",
-"I love visiting aquariums.",
-"I like practicing playing drums.",
-"I enjoy making scrapbooks.",
-"My favorite poet is Robert Frost.",
-"I like visiting bookstores.",
-"I enjoy doing improv comedy.",
-"I love learning about psychology.",
-"I like attending lectures.",
-"I enjoy going on scenic drives.",
-"My favorite cuisine is Italian.",
-"I like creating comic strips.",
-"I enjoy going to the opera.",
-"I love watching musicals.",
-"I like practicing parkour.",
-"I enjoy learning about architecture.",
-"My favorite drink is hot chocolate.",
-"I like attending workshops.",
-"I enjoy playing darts.",
-"I love exploring forests.",
-"I like learning about meteorology.",
-"I enjoy going to the circus.",
-"My favorite gemstone is sapphire.",
-"I like practicing public speaking.",
-"I enjoy doing charity work.",
-"I love watching wildlife documentaries.",
-"I like learning about mythology.",
-"I enjoy doing metalworking.",
-"My favorite planet is Saturn.",
-"I like creating graphic designs.",
-"I enjoy going to comedy clubs.",
-"I love learning about economics.",
-"I like making quilts.",
-"I enjoy going to music festivals.",
-"My favorite sculpture is The Thinker.",
-"I like practicing yoga.",
-"I enjoy attending cultural festivals.",
-"I love learning about world history.",
-"I like visiting libraries.",
-"I enjoy doing voice acting.",
-"My favorite dance is the tango.",
-"I like making paper crafts.",
-"I enjoy going to food tastings.",
-"I love learning about anthropology.",
-"I like attending art exhibitions.",
-"I enjoy going to street fairs.",
-"My favorite insect is the butterfly.",
-"I like creating video content.",
-"I enjoy participating in hackathons."
+    "I enjoy doing mindfulness exercises.",
+    "I love learning about space exploration.",
+    "I like going to flea markets.",
+    "I enjoy collecting vintage items.",
+    "My favorite painter is Van Gogh.",
+    "I like making origami.",
+    "I enjoy going to car shows.",
+    "I love learning about ancient civilizations.",
+    "I like watching magic shows.",
+    "I enjoy doing jigsaw puzzles.",
+    "My favorite vegetable is broccoli.",
+    "I like attending science fairs.",
+    "I enjoy playing card games.",
+    "I love visiting aquariums.",
+    "I like practicing playing drums.",
+    "I enjoy making scrapbooks.",
+    "My favorite poet is Robert Frost.",
+    "I like visiting bookstores.",
+    "I enjoy doing improv comedy.",
+    "I love learning about psychology.",
+    "I like attending lectures.",
+    "I enjoy going on scenic drives.",
+    "My favorite cuisine is Italian.",
+    "I like creating comic strips.",
+    "I enjoy going to the opera.",
+    "I love watching musicals.",
+    "I like practicing parkour.",
+    "I enjoy learning about architecture.",
+    "My favorite drink is hot chocolate.",
+    "I like attending workshops.",
+    "I enjoy playing darts.",
+    "I love exploring forests.",
+    "I like learning about meteorology.",
+    "I enjoy going to the circus.",
+    "My favorite gemstone is sapphire.",
+    "I like practicing public speaking.",
+    "I enjoy doing charity work.",
+    "I love watching wildlife documentaries.",
+    "I like learning about mythology.",
+    "I enjoy doing metalworking.",
+    "My favorite planet is Saturn.",
+    "I like creating graphic designs.",
+    "I enjoy going to comedy clubs.",
+    "I love learning about economics.",
+    "I like making quilts.",
+    "I enjoy going to music festivals.",
+    "My favorite sculpture is The Thinker.",
+    "I like practicing yoga.",
+    "I enjoy attending cultural festivals.",
+    "I love learning about world history.",
+    "I like visiting libraries.",
+    "I enjoy doing voice acting.",
+    "My favorite dance is the tango.",
+    "I like making paper crafts.",
+    "I enjoy going to food tastings.",
+    "I love learning about anthropology.",
+    "I like attending art exhibitions.",
+    "I enjoy going to street fairs.",
+    "My favorite insect is the butterfly.",
+    "I like creating video content.",
+    "I enjoy participating in hackathons.",
   ],
   init: function () {
     pd.checks.versions();
@@ -222,7 +222,7 @@ var pd = {
       } else {
         if (
           confirm(
-            "This script can only be run from your own user profile on reddit. Would you like to go there now?"
+            "This script can only be run from your own user profile on reddit. Would you like to go there now?",
           )
         ) {
           document.location = "https://old.reddit.com/u/me/overview";
@@ -239,11 +239,11 @@ var pd = {
         ) {
           if (
             confirm(
-              "There's been an update to the bookmarklet. Would you like to go to the Github repo in order to get the latest version?"
+              "There's been an update to the bookmarklet. Would you like to go to the Github repo in order to get the latest version?",
             )
           ) {
             alert(
-              'Sadly, there]\'s no way to automatically update the bookmark. :/\nScroll down to the "Install PowerDeleteSuite" button on the github page. Replace your CURRENT bookmark with the one found there to install the latest bookmark.'
+              'Sadly, there]\'s no way to automatically update the bookmark. :/\nScroll down to the "Install PowerDeleteSuite" button on the github page. Replace your CURRENT bookmark with the one found there to install the latest bookmark.',
             );
             document.location.href = "https://github.com/j0be/PowerDeleteSuite";
             return false;
@@ -261,18 +261,18 @@ var pd = {
             confirm(
               "You've gotten the latest update! You are now running PowerDeleteSuite v" +
                 pd.version +
-                ". Would you like to open the changelog in a new tab?"
+                ". Would you like to open the changelog in a new tab?",
             )
           ) {
             $.ajax({ url: "/r/PowerDeleteSuite/new.json" }).then(
               function (data) {
                 window.open(
-                  "https://reddit.com" + data.data.children[0].data.permalink
+                  "https://reddit.com" + data.data.children[0].data.permalink,
                 );
               },
               function () {
                 window.open("https://reddit.com/r/PowerDeleteSuite");
-              }
+              },
             );
           }
         }
@@ -338,7 +338,7 @@ var pd = {
         },
         function () {
           alert("Error retrieving CSS from /r/PowerDeleteSuite");
-        }
+        },
       );
     },
     applyCentral: function () {
@@ -364,7 +364,7 @@ var pd = {
         },
         function () {
           alert("Error retrieving markup from /r/PowerDeleteSuite");
-        }
+        },
       );
     },
     applySubList: function () {
@@ -378,7 +378,7 @@ var pd = {
         return a.toLowerCase().localeCompare(b.toLowerCase());
       });
       $("#pd__sub-list").append(
-        '<div><a class="ind mass_sel sel_all">Select All</a><a class="ind mass_sel sel_none">Select None</a></div>'
+        '<div><a class="ind mass_sel sel_all">Select All</a><a class="ind mass_sel sel_none">Select None</a></div>',
       );
       for (i = 0; i < sub_arr.length; i++) {
         sid = "sub--" + sub_arr[i];
@@ -395,7 +395,7 @@ var pd = {
             sid +
             "'>" +
             sub_arr[i] +
-            "</label></div>"
+            "</label></div>",
         );
       }
       $("#side-mod-list li").each(function () {
@@ -403,7 +403,7 @@ var pd = {
           ".sub--" +
             $(this)
               .text()
-              .replace(/\/?[ru]\//, "")
+              .replace(/\/?[ru]\//, ""),
         ).prepend("<b class='m'>[M]</b>");
       });
     },
@@ -418,7 +418,7 @@ var pd = {
             ($("#pd__submissions").is(":checked") ? 8 : 0) +
               ($("#pd__comments").is(":checked") ? 4 : 0) +
               ($("#pd__comments-edit").is(":checked") ? 12 : 0),
-            12
+            12,
           ),
           numItems: 0,
           donePages: 0,
@@ -465,7 +465,7 @@ var pd = {
           enabled: $("#pd__subreddits").is(":checked"),
           list: $(
             "#pd__sub-list input" +
-              ($("#pd__subreddits").is(":checked") ? ":checked" : "")
+              ($("#pd__subreddits").is(":checked") ? ":checked" : ""),
           ).map(function () {
             return $(this).attr("data-sub");
           }),
@@ -532,14 +532,14 @@ var pd = {
         var greaterThan = $(this).hasClass("greater");
         $(this).attr(
           "class",
-          "gt-toggle hidden " + (greaterThan ? "less" : "greater")
+          "gt-toggle hidden " + (greaterThan ? "less" : "greater"),
         );
       });
       $(".num-only").blur(function () {
         $(this).val(
           $(this)
             .val()
-            .replace(/[^\d-]/g, "")
+            .replace(/[^\d-]/g, ""),
         );
         $(this).change();
       });
@@ -552,13 +552,13 @@ var pd = {
     validate: function () {
       if (pd.task.config.isEditing && pd.task.config.editText === "") {
         var confirmEmptyEdit = window.confirm(
-          "You have not entered any text to edit your posts to; junk text will be used instead."
+          "You have not entered any text to edit your posts to; junk text will be used instead.",
         );
         return {
           valid: !!confirmEmptyEdit,
-          reason:
-            confirmEmptyEdit ? "valid" :
-            "Please enter something to edit your comments / self posts to.",
+          reason: confirmEmptyEdit
+            ? "valid"
+            : "Please enter something to edit your comments / self posts to.",
         };
       } else if (pd.filters.score && $("#pd_score-num").val() === "") {
         return { valid: false, reason: "Please enter a score to filter with." };
@@ -652,7 +652,7 @@ var pd = {
         }
         localStorage.setItem(
           "pd_storage",
-          JSON.stringify($("#pd__form").serializeArray())
+          JSON.stringify($("#pd__form").serializeArray()),
         );
       } else {
         localStorage.removeItem("pd_storage");
@@ -733,7 +733,7 @@ var pd = {
               pd.task.info.errors++;
               if (
                 confirm(
-                  "Reddit seems to be under heavy load. Would you like to continue processing?"
+                  "Reddit seems to be under heavy load. Would you like to continue processing?",
                 )
               ) {
                 pd.actions.page.shift();
@@ -749,7 +749,7 @@ var pd = {
               confirm(
                 "Error getting " +
                   pd.task.paths.sections[0] +
-                  " page. Would you like to retry?"
+                  " page. Would you like to retry?",
               )
             ) {
               pd.actions.page.handle();
@@ -757,7 +757,7 @@ var pd = {
               pd.actions.page.shift();
               pd.actions.page.next();
             }
-          }
+          },
         );
       },
     },
@@ -837,16 +837,16 @@ var pd = {
         if (pd.exportIds.indexOf(item.data.id) == -1) {
           str = "";
           str += pd.helpers.csvCell(
-            pd.helpers.csvEscape(item.data.title ? item.data.title : "")
+            pd.helpers.csvEscape(item.data.title ? item.data.title : ""),
           );
           str += pd.helpers.csvCell(
             pd.helpers.csvEscape(
               item.data.body
                 ? item.data.body
                 : item.data.selftext
-                ? item.data.selftext
-                : ""
-            )
+                  ? item.data.selftext
+                  : "",
+            ),
           );
           str += pd.helpers.csvCell(
             item.data.permalink
@@ -857,13 +857,13 @@ var pd = {
                   item.data.link_id.replace(/^t\d_/, "") +
                   "/x/" +
                   item.data.id +
-                  "?context=3"
+                  "?context=3",
           );
           str += pd.helpers.csvCell(item.data.score);
           str += pd.helpers.csvCell(item.data.created_utc);
           str += pd.helpers.csvCell(
             (item.pdEdited ? "edited " : "") +
-              (item.pdDeleted ? "deleted " : "")
+              (item.pdDeleted ? "deleted " : ""),
           );
           pd.exportItems.push(str);
           pd.exportIds.push(item.data.id);
@@ -894,7 +894,7 @@ var pd = {
                 confirm(
                   "Error deleting " +
                     (item.kind == "t3" ? "post" : "comment") +
-                    ", would you like to retry?"
+                    ", would you like to retry?",
                 )
               ) {
                 pd.actions.children.handleSingle();
@@ -902,7 +902,7 @@ var pd = {
                 pd.actions.children.finishItem();
                 pd.actions.children.handleGroup();
               }
-            }
+            },
           );
         } else {
           pd.task.items[0].pdDeleted = true;
@@ -914,7 +914,8 @@ var pd = {
     edit: function (item) {
       setTimeout(() => {
         if (pd.performActions) {
-          var editString = pd.task.config.editText ||
+          var editString =
+            pd.task.config.editText ||
             pd.editStrings[Math.floor(Math.random() * pd.editStrings.length)];
           $.ajax({
             url: "/api/editusertext",
@@ -938,13 +939,13 @@ var pd = {
                 !confirm(
                   "Error editing " +
                     (item.kind == "t3" ? "post" : "comment") +
-                    ", would you like to retry?"
+                    ", would you like to retry?",
                 )
               ) {
                 item.pdEdited = true;
               }
               pd.actions.children.handleSingle();
-            }
+            },
           );
         } else {
           pd.task.items[0].pdEdited = true;
@@ -967,7 +968,7 @@ var pd = {
             pd.task.paths.sorts[0] +
             "/" +
             pd.task.paths.timeframes[0] +
-            "</small>"
+            "</small>",
         );
       pd.task.info.numPages =
         pd.task.info.donePages +
@@ -977,7 +978,7 @@ var pd = {
         "width",
         Math.round((1000 * pd.task.info.donePages) / pd.task.info.numPages) /
           10 +
-          "%"
+          "%",
       );
       $("#progress_page .text")
         .attr("data-top", pd.task.info.donePages)
@@ -987,7 +988,7 @@ var pd = {
           "width",
           Math.round((1000 * pd.task.info.doneItems) / pd.task.info.numItems) /
             10 +
-            "%"
+            "%",
         );
         $("#progress_item .text")
           .attr("data-top", pd.task.info.doneItems)
@@ -1018,12 +1019,12 @@ var pd = {
         if (!!pd.task.info.ignoreReasons[key]) {
           if ($(".progress__byline .ignored .reasons ." + key).length == 0) {
             $(".progress__byline .ignored .reasons").prepend(
-              '<div class="' + key + '">' + key + ": </div>"
+              '<div class="' + key + '">' + key + ": </div>",
             );
           }
           $(".progress__byline .ignored .reasons ." + key).attr(
             "data-num",
-            pd.task.info.ignoreReasons[key]
+            pd.task.info.ignoreReasons[key],
           );
         }
       }
@@ -1033,7 +1034,7 @@ var pd = {
         pd.task.info.ignored > 0 &&
           (pd.task.info.deleted > 0 || pd.task.info.edited > 0)
           ? "twocol"
-          : "onecol"
+          : "onecol",
       );
 
       pd.task.info.ajaxCalls =
@@ -1060,13 +1061,13 @@ var pd = {
         $("#pd__central .complete .summary").html(
           "<p>Completed after making " +
             pd.task.info.ajaxCalls +
-            ' calls to the reddit servers.</p> <p>If you need to re run the script, <a class="restart">click here to go back to the beginning!</a></p>'
+            ' calls to the reddit servers.</p> <p>If you need to re run the script, <a class="restart">click here to go back to the beginning!</a></p>',
         );
       } else {
         $("#pd__central .complete .summary").html(
           "<p>All Done! It seems like all " +
             pd.task.info.ignored +
-            ' items we came across were ignored.</p> <p>If you need to re run the script, <a class="restart">click here to go back to the beginning!</a></p>'
+            ' items we came across were ignored.</p> <p>If you need to re run the script, <a class="restart">click here to go back to the beginning!</a></p>',
         );
       }
       $("#pd__central .complete .summary .restart").click(function () {
@@ -1087,14 +1088,14 @@ var pd = {
           encodeURIComponent(debugInfo) +
           '" target="_blank">Send /u/j0be a message with your current settings.</a></div>' +
           "<div><small>(for privacy, subreddit list is not included)</small></div>" +
-          "</h3>"
+          "</h3>",
       );
 
       if (pd.task.config.isExporting && pd.exportItems.length > 0) {
         $("#pd__central .complete .goodbye").prepend(
           '<hr/><a class="export-button" href=\'data:text/csv;charset=utf-8,' +
             pd.exportItems.join("%0A") +
-            '\' download="PowerDeleteSuiteExport.csv">Download Exported Items</a>'
+            '\' download="PowerDeleteSuiteExport.csv">Download Exported Items</a>',
         );
       }
 
@@ -1104,7 +1105,7 @@ var pd = {
   },
   error: function () {
     var reset = confirm(
-      "We ran into an error. Why not tell /u/j0be what you were doing to break it?\r\n\r\nWould you like to restart the script?"
+      "We ran into an error. Why not tell /u/j0be what you were doing to break it?\r\n\r\nWould you like to restart the script?",
     );
     window.pd_processing = false;
     if (reset) {
