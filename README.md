@@ -84,4 +84,4 @@ The whole tool is `powerdeletesuite.js`, a single file with no dependencies. The
 npm test
 ```
 
-They need Node 18 or later and Playwright with Chromium (`npm install && npx playwright install chromium`).
+Set up with `npm ci && npx playwright install chromium` (Node 18 or later). `npm run lint` checks formatting and syntax; GitHub Actions runs both on every pull request.

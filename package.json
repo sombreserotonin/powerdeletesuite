@@ -4,9 +4,12 @@
   "private": true,
   "description": "Bulk edit, delete and export your own Reddit comments and posts.",
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "lint": "prettier --check . && node --check powerdeletesuite.js && node --check bookmarklet.js && node --check powerdeletesuite.user.js",
+    "format": "prettier --write ."
   },
   "devDependencies": {
-    "playwright": "^1.63.0"
+    "playwright": "^1.63.0",
+    "prettier": "3.8.1"
   }
 }
