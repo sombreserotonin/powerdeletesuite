@@ -1,28 +1,45 @@
 // ==UserScript==
 // @name         Power Delete Suite
 // @namespace    pds
-// @version      1
-// @description  Add a power delete suite button to the reddit overview page.
-// @author       ObiDriftKenobi
-// @match        https://old.reddit.com/user/*/overview
+// @version      2.0.0
+// @description  Adds a Power Delete Suite button to old Reddit profile pages.
+// @match        https://old.reddit.com/user/*
 // @grant        none
 // ==/UserScript==
 
 (function () {
   "use strict";
 
-  fetch(
-    "https://raw.githubusercontent.com/j0be/PowerDeleteSuite/master/bookmarklet.js",
-  )
-    .then((response) => response.text())
-    .then((response) => {
-      var scr = response;
-      document.querySelector("#header-bottom-right > ul.flat-list").outerHTML +=
-        document.querySelector(
-          "#header-bottom-right > ul.flat-list",
-        ).nextSibling.outerHTML; // dupe the separator
-      document.querySelector(
-        "#header-bottom-right > ul.flat-list",
-      ).nextSibling.outerHTML += '<a id="pd-delete" href="' + scr + '">PDS</a>'; // yoink a button between the separators
-    });
+  var header = document.getElementById("header-bottom-right");
+  if (!header) return;
+  var separator = document.createElement("span");
+  separator.className = "separator";
+  separator.textContent = "|";
+  var link = document.createElement("a");
+  link.id = "pd-delete";
+  link.href = "#";
+  link.textContent = "PDS";
+  link.addEventListener("click", function (e) {
+    e.preventDefault();
+    fetch(
+      "https://raw.githubusercontent.com/sombreserotonin/powerdeletesuite/master/powerdeletesuite.js?" +
+        Date.now(),
+    )
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.text();
+      })
+      .then(function (code) {
+        var script = document.createElement("script");
+        script.id = "pd-script";
+        script.textContent = code;
+        document.head.appendChild(script);
+      })
+      .catch(function (err) {
+        alert(
+          "Couldn't download Power Delete Suite from GitHub: " + err.message,
+        );
+      });
+  });
+  header.append(separator, link);
 })();

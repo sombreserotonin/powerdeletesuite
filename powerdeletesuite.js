@@ -1,7 +1,49 @@
-var pd = {
-  version: "1.4.11",
-  bookmarkver: "1.4",
-  editStrings: [
+/*
+ * Power Delete Suite: edit, delete and export your own Reddit comments and posts.
+ *
+ * Runs inside old.reddit.com with your logged-in session. It talks only to
+ * Reddit; nothing is sent anywhere else. Originally by /u/j0be
+ * (https://github.com/j0be/PowerDeleteSuite).
+ *
+ * Optional tuning: set window.PDS_CONFIG = { ... } before loading to override CONFIG.
+ */
+(function () {
+  "use strict";
+
+  const VERSION = "2.0.0";
+  const REPO_URL = "https://github.com/sombreserotonin/powerdeletesuite";
+
+  const CONFIG = Object.assign(
+    {
+      pageSize: 100, // the most Reddit returns per listing page
+      listingCap: 1000, // Reddit stops every listing at about 1000 items
+      minGapMs: 200, // floor between requests while Reddit reports budget left
+      fallbackGapMs: 1000, // pacing when Reddit sends no rate-limit headers (60/min)
+      reserve: 2, // requests kept unused in each rate-limit window
+      maxRetries: 5,
+      maxBackoffMs: 120000,
+    },
+    window.PDS_CONFIG,
+  );
+
+  const TIMES = ["all", "year", "month", "week", "day", "hour"];
+  // Each sort/time combination is a separate listing of up to 1000 items, so
+  // walking several of them reaches items beyond the cap of any single one.
+  const LISTING_COMBOS = [
+    ["new"],
+    ["hot"],
+    ...TIMES.map((t) => ["top", t]),
+    ...TIMES.map((t) => ["controversial", t]),
+  ];
+  const SEARCH_COMBOS = [
+    ["new"],
+    ["relevance"],
+    ["hot"],
+    ["comments"],
+    ...TIMES.map((t) => ["top", t]),
+  ];
+
+  const EDIT_STRINGS = [
     "I love ice cream.",
     "I hate beer.",
     "My favorite color is blue.",
@@ -210,910 +252,810 @@ var pd = {
     "My favorite insect is the butterfly.",
     "I like creating video content.",
     "I enjoy participating in hackathons.",
-  ],
-  init: function () {
-    pd.checks.versions();
-    if (window.pd_processing !== true) {
-      if (pd.checks.location()) {
-        $("#pd__central").find(".complete,.processing").hide();
-        $("#pd__form").show();
-        pd.setup.basicSettings();
-        pd.setup.applyDom();
-      } else {
+  ];
+
+  if (window.__pds && window.__pds.running) {
+    alert("Power Delete Suite is already running in this tab.");
+    return;
+  }
+  const app = (window.__pds = { running: false });
+
+  class Stopped extends Error {}
+  class PermanentError extends Error {}
+
+  /* ---------- timing and requests ---------- */
+
+  let wake = null;
+  function sleep(ms) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms);
+      function done() {
+        clearTimeout(timer);
+        wake = null;
+        resolve();
+      }
+      wake = done;
+    });
+  }
+
+  function throwIfStopped() {
+    if (app.stopping) throw new Stopped("Stopped");
+  }
+
+  const limiter = {
+    nextAt: 0,
+    async wait() {
+      const ms = this.nextAt - Date.now();
+      if (ms > 0) {
+        if (ms > 2000)
+          ui.activity(
+            `Waiting ${Math.ceil(ms / 1000)}s for Reddit's rate limit`,
+          );
+        await sleep(ms);
+      }
+    },
+    // Burst while the window has budget left, then wait for it to reset.
+    update(res) {
+      const remaining = parseFloat(res.headers.get("x-ratelimit-remaining"));
+      const reset = parseFloat(res.headers.get("x-ratelimit-reset"));
+      let gap = CONFIG.fallbackGapMs;
+      if (Number.isFinite(remaining) && Number.isFinite(reset)) {
+        gap =
+          remaining - CONFIG.reserve >= 1
+            ? CONFIG.minGapMs
+            : reset * 1000 + 500;
+      }
+      this.nextAt = Date.now() + gap;
+    },
+    pause(ms) {
+      this.nextAt = Math.max(this.nextAt, Date.now() + ms);
+    },
+  };
+
+  function backoff(attempt) {
+    return Math.min(CONFIG.maxBackoffMs, 2000 * 2 ** attempt);
+  }
+
+  async function request(path, { params, form } = {}) {
+    const url = new URL(path, location.origin);
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== undefined && value !== null && value !== "")
+        url.searchParams.set(key, value);
+    }
+    const init = {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    };
+    if (form) {
+      init.method = "POST";
+      init.body = new URLSearchParams({
+        ...form,
+        api_type: "json",
+        uh: app.modhash,
+      });
+    }
+
+    for (let attempt = 0; ; attempt++) {
+      await limiter.wait();
+      throwIfStopped();
+      app.stats.requests++;
+      let problem;
+      try {
+        const res = await fetch(url, init);
+        limiter.update(res);
+        if (res.ok) {
+          const data = await res.json();
+          const errors = data && data.json && data.json.errors;
+          if (!errors || errors.length === 0) return data;
+          problem = errors.map((e) => e.join(": ")).join("; ");
+          if (!errors.some((e) => e[0] === "RATELIMIT"))
+            throw new PermanentError(problem);
+          limiter.pause(((data.json.ratelimit || 60) + 1) * 1000);
+        } else {
+          problem = `HTTP ${res.status}`;
+          if (res.status !== 429 && res.status < 500)
+            throw new PermanentError(problem);
+          const retryAfter = parseFloat(res.headers.get("retry-after"));
+          limiter.pause(
+            Number.isFinite(retryAfter) ? retryAfter * 1000 : backoff(attempt),
+          );
+        }
+      } catch (err) {
+        if (err instanceof PermanentError || err instanceof Stopped) throw err;
+        problem = problem || err.message;
+        limiter.pause(backoff(attempt));
+      }
+      if (attempt >= CONFIG.maxRetries) {
+        throw new Error(`${problem} (gave up after ${attempt + 1} tries)`);
+      }
+      app.stats.retries++;
+      ui.activity(
+        `${problem}: retrying in ${Math.ceil((limiter.nextAt - Date.now()) / 1000)}s`,
+      );
+    }
+  }
+
+  /* ---------- deciding and acting ---------- */
+
+  function skipReason(d, filters) {
+    const sub = (d.subreddit || "").toLowerCase();
+    if (filters.subMode === "only" && !filters.subs.has(sub))
+      return "subreddit";
+    if (filters.subMode === "except" && filters.subs.has(sub))
+      return "subreddit";
+    if (filters.scoreOn) {
+      const pass =
+        filters.scoreDir === "above"
+          ? d.score > filters.scoreNum
+          : d.score < filters.scoreNum;
+      if (!pass) return "score";
+    }
+    if (filters.dateOn) {
+      const older = d.created_utc < filters.dateCutoff;
+      if (filters.dateDir === "older" ? !older : older) return "date";
+    }
+    if (filters.skipSaved && d.saved) return "saved";
+    if (filters.skipGilded && d.gilded > 0) return "gilded";
+    if (filters.skipDistinguished && d.distinguished) return "distinguished";
+    return null;
+  }
+
+  function permalink(d) {
+    if (d.permalink) return "https://www.reddit.com" + d.permalink;
+    const post = (d.link_id || "").replace(/^t3_/, "");
+    return `https://www.reddit.com/r/${d.subreddit}/comments/${post}/_/${d.id}/`;
+  }
+
+  async function processItem(item, plan) {
+    const d = item.data;
+    const stats = app.stats;
+    const isComment = item.kind === "t1";
+    const reason = skipReason(d, plan.filters);
+    if (reason) {
+      stats.ignored++;
+      stats.reasons[reason] = (stats.reasons[reason] || 0) + 1;
+      return { reason, removed: false };
+    }
+
+    const actions = [];
+    const original = isComment ? d.body : d.selftext;
+    try {
+      if (plan.edit && (isComment || d.is_self) && !d.archived) {
+        const text =
+          plan.editText ||
+          EDIT_STRINGS[Math.floor(Math.random() * EDIT_STRINGS.length)];
+        if (text !== original) {
+          if (!plan.dryRun)
+            await request("/api/editusertext", {
+              form: { thing_id: d.name, text },
+            });
+          stats.edited++;
+          actions.push("edited");
+        }
+      }
+      if (isComment ? plan.deleteComments : plan.deletePosts) {
+        if (!plan.dryRun) await request("/api/del", { form: { id: d.name } });
+        stats.deleted++;
+        actions.push("deleted");
+      }
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+      // An edit that fails stops the delete too, so the original text is never left behind unedited.
+      stats.errors++;
+      ui.error(permalink(d), err.message);
+      actions.push("error: " + err.message);
+    }
+
+    if (plan.export) {
+      app.exported.push({
+        type: isComment ? "comment" : "post",
+        subreddit: d.subreddit,
+        title: d.title || d.link_title || "",
+        body: original || "",
+        url: isComment || d.is_self ? "" : d.url || "",
+        permalink: permalink(d),
+        score: d.score,
+        created_utc: new Date(d.created_utc * 1000).toISOString(),
+        actions: (plan.dryRun ? "dry run: " : "") + actions.join(", "),
+      });
+    }
+    return {
+      reason: null,
+      removed: !plan.dryRun && actions.includes("deleted"),
+    };
+  }
+
+  // Walks one listing to its end. Returns how many distinct items it showed.
+  async function sweep(source, sort, t, plan) {
+    const seen = new Set();
+    const stopAtDate =
+      sort === "new" && plan.filters.dateOn && plan.filters.dateDir === "newer";
+    let after = null;
+    for (;;) {
+      const resp = await request(source.path, {
+        params: {
+          ...source.params,
+          sort,
+          t,
+          after,
+          limit: CONFIG.pageSize,
+          raw_json: 1,
+        },
+      });
+      app.stats.pages++;
+      const listing = resp && resp.data;
+      if (!listing || !Array.isArray(listing.children))
+        throw new Error("Unexpected listing response");
+
+      let lastKept = null;
+      let removedNow = 0;
+      for (const item of listing.children) {
+        const name = item.data.name;
+        seen.add(name);
+        let outcome = app.handled.get(name);
+        if (!outcome) {
+          app.stats.seen++;
+          outcome = await processItem(item, plan);
+          app.handled.set(name, outcome);
+          if (outcome.removed) removedNow++;
+          ui.update();
+        }
+        if (stopAtDate && outcome.reason === "date")
+          return { seen: seen.size, ended: true };
+        if (!outcome.removed) lastKept = name;
+      }
+
+      if (!listing.after || listing.children.length === 0)
+        return { seen: seen.size, ended: true };
+      // Deleted items drop out of the listing, so resume after the last item that is still there.
+      after = removedNow > 0 ? lastKept || after : listing.after;
+    }
+  }
+
+  async function run(plan) {
+    const sources = [];
+    const user = encodeURIComponent(app.user);
+    if (plan.deleteComments || plan.edit || plan.export) {
+      sources.push({
+        group: "comments",
+        label: "comments",
+        path: `/user/${user}/comments.json`,
+        combos: LISTING_COMBOS,
+        capped: true,
+      });
+    }
+    if (plan.deletePosts || plan.edit || plan.export) {
+      const selfOnly = !plan.deletePosts && !plan.export;
+      sources.push({
+        group: "posts",
+        label: "posts",
+        path: `/user/${user}/submitted.json`,
+        combos: LISTING_COMBOS,
+        capped: true,
+      });
+      sources.push({
+        group: "posts",
+        label: "posts (search)",
+        path: "/search.json",
+        params: {
+          q: `author:${app.user}` + (selfOnly ? " self:1" : ""),
+          include_over_18: "on",
+          type: "link",
+        },
+        combos: SEARCH_COMBOS,
+        capped: false,
+      });
+    }
+
+    const complete = new Set();
+    for (const source of sources) {
+      if (complete.has(source.group)) continue;
+      const deletedBefore = () => app.stats.deleted;
+      const deletedAtSourceStart = deletedBefore();
+      for (let i = 0; i < source.combos.length; i++) {
+        const [sort, t] = source.combos[i];
+        ui.where(
+          `${source.label} · ${sort}${t ? " · " + t : ""} (${i + 1}/${source.combos.length})`,
+        );
+        const removalsBefore = plan.dryRun
+          ? 0
+          : deletedBefore() - deletedAtSourceStart;
+        let result;
+        try {
+          result = await sweep(source, sort, t, plan);
+        } catch (err) {
+          if (err instanceof Stopped) throw err;
+          app.stats.errors++;
+          ui.error(`${source.label} ${sort} ${t || ""}`, err.message);
+          continue;
+        }
+        // A full-range listing that ended short of the cap held everything, as long as
+        // nothing was deleted before it was built (Reddit can serve stale listings).
+        const fullRange = !t || t === "all";
         if (
-          confirm(
-            "This script can only be run from your own user profile on reddit. Would you like to go there now?",
-          )
+          source.capped &&
+          fullRange &&
+          result.ended &&
+          result.seen < CONFIG.listingCap &&
+          removalsBefore === 0
         ) {
-          document.location = "https://old.reddit.com/u/me/overview";
+          complete.add(source.group);
+          break;
         }
       }
     }
-  },
-  checks: {
-    versions: function () {
-      function checkBookmarkletVersion() {
-        if (
-          typeof window.bookmarkver === "undefined" ||
-          window.bookmarkver !== pd.bookmarkver
-        ) {
-          if (
-            confirm(
-              "There's been an update to the bookmarklet. Would you like to go to the Github repo in order to get the latest version?",
-            )
-          ) {
-            alert(
-              'Sadly, there]\'s no way to automatically update the bookmark. :/\nScroll down to the "Install PowerDeleteSuite" button on the github page. Replace your CURRENT bookmark with the one found there to install the latest bookmark.',
-            );
-            document.location.href = "https://github.com/j0be/PowerDeleteSuite";
-            return false;
-          }
-        }
-        return true;
-      }
-      function checkAppVersion() {
-        pd.prevRunVersion = localStorage.getItem("pd_ver")
-          ? localStorage.getItem("pd_ver")
-          : "0";
-        localStorage.setItem("pd_ver", pd.version);
-        if (pd.version !== pd.prevRunVersion) {
-          if (
-            confirm(
-              "You've gotten the latest update! You are now running PowerDeleteSuite v" +
-                pd.version +
-                ". Would you like to open the changelog in a new tab?",
-            )
-          ) {
-            $.ajax({ url: "/r/PowerDeleteSuite/new.json" }).then(
-              function (data) {
-                window.open(
-                  "https://reddit.com" + data.data.children[0].data.permalink,
-                );
-              },
-              function () {
-                window.open("https://reddit.com/r/PowerDeleteSuite");
-              },
-            );
-          }
-        }
-        return true;
-      }
-      return pd.debugging || (checkBookmarkletVersion() && checkAppVersion());
-    },
-    location: function () {
-      return (
-        document.location.hostname.split(".").slice(-2).join(".") ==
-          "reddit.com" &&
-        document.location.href.match("/user/") &&
-        document.location.href.match("/overview") &&
-        $(".titlebox h1").first().text() ===
-          $("#header-bottom-right .user a").first().text()
-      );
-    },
-  },
-  setup: {
-    basicSettings: function () {
-      pd.config = {
-        uh: $("#config").innerHTML
-          ? $("#config")
-              .innerHTML.replace(/.*?modhash.{1}: .{1}/, "")
-              .replace(/[^a-z0-9].*/, "")
-          : $("#config")[0]
-              .innerHTML.replace(/.*?modhash.{1}: .{1}/, "")
-              .replace(/[^a-z0-9].*/, ""),
-        user: $("#header-bottom-right .user a").first().text(),
-      };
-      pd.endpoints = {
-        comments: "/user/" + pd.config.user + "/comments/.json",
-        submissions: "/user/" + pd.config.user + "/submitted/.json",
-        search: "/search.json",
-      };
-    },
-    applyDom: function () {
-      if (pd.debugging) {
-        $("#pd__central,#pd__style").remove("");
-      }
-      document.title = pd.config.user + " | Power Delete Suite";
-      $(window).on("error", pd.error);
+    app.provenComplete = sources.every((s) => complete.has(s.group));
+  }
 
-      $(".sitetable,.neverEndingReddit").remove();
-      if ($("#pd__central").length === 0) {
-        $("body>.content[role='main']").append("<div id='pd__central' />");
-      }
-      if ($("#pd__style").length === 0) {
-        $("head").first().append("<style id='pd__style' />");
-      }
-      pd.setup.applyStyles();
-      pd.setup.applyCentral();
-    },
-    applyStyles: function () {
-      $.ajax({
-        url: "https://raw.githubusercontent.com/mykola2312/PowerDeleteSuite/master/stylesheet.json",
-        context: $("#pd__style"),
-      }).then(
-        function (data) {
-          console.log(data);
-          $(this)[0].innerHTML = JSON.parse(data).data.stylesheet;
-          $("#pd__central").show();
-        },
-        function () {
-          alert("Error retrieving CSS from /r/PowerDeleteSuite");
-        },
-      );
-    },
-    applyCentral: function () {
-      $.ajax({
-        url: "/r/PowerDeleteSuite/wiki/centralform.json",
-        context: $("#pd__central"),
-      }).then(
-        function (data) {
-          $(this).html($("<textarea/>").html(data.data.content_md).text());
-          if ($("#pd__style").html() === "") {
-            $(this).hide();
-          }
-          if (pd.debugging) {
-            $(this).find(".debugging").removeClass("debugging");
-          }
-          $(this)
-            .find("h2")
-            .first()
-            .text("Power Delete Suite v" + pd.version);
-          pd.setup.applySubList();
-          pd.setup.bindUI();
-          pd.helpers.restoreSettings();
-        },
-        function () {
-          alert("Error retrieving markup from /r/PowerDeleteSuite");
-        },
-      );
-    },
-    applySubList: function () {
-      var sub_arr = [],
-        i,
-        sid;
-      $("#per-sr-karma tbody th").each(function () {
-        sub_arr.push($(this).text());
-      });
-      sub_arr = sub_arr.sort(function (a, b) {
-        return a.toLowerCase().localeCompare(b.toLowerCase());
-      });
-      $("#pd__sub-list").append(
-        '<div><a class="ind mass_sel sel_all">Select All</a><a class="ind mass_sel sel_none">Select None</a></div>',
-      );
-      for (i = 0; i < sub_arr.length; i++) {
-        sid = "sub--" + sub_arr[i];
-        $("#pd__sub-list").append(
-          "<div><input class='ind' data-sub='" +
-            sub_arr[i] +
-            "' type='checkbox' name='" +
-            sid +
-            "' id='" +
-            sid +
-            "''/><label class='" +
-            sid +
-            "' for='" +
-            sid +
-            "'>" +
-            sub_arr[i] +
-            "</label></div>",
-        );
-      }
-      $("#side-mod-list li").each(function () {
-        $(
-          ".sub--" +
-            $(this)
-              .text()
-              .replace(/\/?[ru]\//, ""),
-        ).prepend("<b class='m'>[M]</b>");
-      });
-    },
-    createProcessStream: function () {
-      window.pd_processing = true;
-      pd.exportItems = [];
-      pd.exportIds = [];
-      pd.task = {
-        after: "",
-        info: {
-          numPages: Math.min(
-            ($("#pd__submissions").is(":checked") ? 8 : 0) +
-              ($("#pd__comments").is(":checked") ? 4 : 0) +
-              ($("#pd__comments-edit").is(":checked") ? 12 : 0),
-            12,
-          ),
-          numItems: 0,
-          donePages: 0,
-          doneItems: 0,
+  /* ---------- settings ---------- */
 
-          pageCalls: 0,
-          edited: 0,
-          deleted: 0,
-          errors: 0,
-          ignored: 0,
-          exported: 0,
-          ignoreReasons: {
-            subs: 0,
-            gold: 0,
-            saved: 0,
-            mod: 0,
-            score: 0,
-            date: 0,
-          },
-        },
-        config: {
-          isExporting: $("#pd__export").is(":checked"),
-          isRemovingPosts: $("#pd__submissions").is(":checked"),
-          isRemovingComments: $("#pd__comments").is(":checked"),
-          isEditing: $("#pd__comments-edit").is(":checked"),
-          editText: $("#pd__comments-edit-text").val(),
-        },
-        paths: {
-          sections:
-            !$("#pd__submissions").is(":checked") &&
-            !$("#pd__export").is(":checked")
-              ? [
-                  "comments",
-                  "search",
-                  "submissions",
-                ] /* Search is actually more efficient than submissions if we're not handling submissions (`self:1`) */
-              : ["comments", "submissions", "search"],
-          sorts: ["new", "hot", "top", "controversial"],
-          timeframes: ["all", "hour", "day", "week", "month", "year"],
-        },
-      };
-      pd.filters = {
-        subs: {
-          enabled: $("#pd__subreddits").is(":checked"),
-          list: $(
-            "#pd__sub-list input" +
-              ($("#pd__subreddits").is(":checked") ? ":checked" : ""),
-          ).map(function () {
-            return $(this).attr("data-sub");
-          }),
-        },
-        score: {
-          enabled: $("#pd__score").is(":checked"),
-          gt: $("#pd__score-dirtoggle").is(":checked"),
-          num: parseFloat($("#pd__score-num").val()),
-        },
-        date: {
-          enabled: $("#pd__date").is(":checked"),
-          gt: $("#pd__date-dirtoggle").is(":checked"),
-          num:
-            Math.floor(new Date().getTime() / 1000) -
-            parseFloat($("#pd__date-num").val()) * 60,
-        },
-        gilded: $("#pd__gilded").is(":checked"),
-        saved: $("#pd__saved").is(":checked"),
-        mod: $("#pd__mod").is(":checked"),
-      };
+  const STORAGE_KEY = "pds_settings";
+
+  function readForm(form) {
+    const values = { sub: [] };
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      if (el.name === "sub") {
+        if (el.checked) values.sub.push(el.value);
+      } else if (el.type === "checkbox") {
+        values[el.name] = el.checked;
+      } else {
+        values[el.name] = el.value;
+      }
+    }
+    return values;
+  }
+
+  function writeForm(form, values) {
+    for (const el of form.elements) {
+      if (!el.name || !(el.name in values)) continue;
+      if (el.name === "sub") el.checked = values.sub.includes(el.value);
+      else if (el.type === "checkbox") el.checked = !!values[el.name];
+      else el.value = values[el.name];
+    }
+  }
+
+  function saveSettings(form) {
+    const values = readForm(form);
+    if (values.remember)
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(values));
+    else localStorage.removeItem(STORAGE_KEY);
+  }
+
+  function buildPlan(values) {
+    const subs = new Set(values.sub.map((s) => s.toLowerCase()));
+    for (const s of values.extraSubs.split(/[\s,]+/)) {
+      const name = s.replace(/^\/?r\//i, "").toLowerCase();
+      if (name) subs.add(name);
+    }
+    return {
+      deleteComments: values.deleteComments,
+      deletePosts: values.deletePosts,
+      edit: values.edit,
+      editText: values.editText.trim(),
+      export: values.export,
+      dryRun: values.dryRun,
+      filters: {
+        subMode: values.subMode,
+        subs,
+        scoreOn: values.scoreOn,
+        scoreDir: values.scoreDir,
+        scoreNum: parseFloat(values.scoreNum),
+        dateOn: values.dateOn,
+        dateDir: values.dateDir,
+        dateCutoff: Date.now() / 1000 - parseFloat(values.dateDays) * 86400,
+        skipSaved: values.skipSaved,
+        skipGilded: values.skipGilded,
+        skipDistinguished: values.skipDistinguished,
+      },
+    };
+  }
+
+  function validate(plan) {
+    if (!(plan.deleteComments || plan.deletePosts || plan.edit || plan.export))
+      return "Choose at least one action.";
+    if (plan.filters.scoreOn && !Number.isFinite(plan.filters.scoreNum))
+      return "Enter a score to filter by.";
+    if (plan.filters.dateOn && !Number.isFinite(plan.filters.dateCutoff))
+      return "Enter a number of days to filter by.";
+    if (plan.filters.subMode !== "all" && plan.filters.subs.size === 0)
+      return "Tick or type at least one subreddit, or set Subreddits to All.";
+    return null;
+  }
+
+  /* ---------- export ---------- */
+
+  const EXPORT_FIELDS = [
+    "type",
+    "subreddit",
+    "title",
+    "body",
+    "url",
+    "permalink",
+    "score",
+    "created_utc",
+    "actions",
+  ];
+
+  function toCsv(rows) {
+    const cell = (v) =>
+      '"' +
+      String(v === undefined || v === null ? "" : v).replace(/"/g, '""') +
+      '"';
+    const lines = [EXPORT_FIELDS.map(cell).join(",")];
+    for (const row of rows)
+      lines.push(EXPORT_FIELDS.map((f) => cell(row[f])).join(","));
+    return "﻿" + lines.join("\r\n") + "\r\n";
+  }
+
+  function downloadLink(label, filename, type, content) {
+    const a = document.createElement("a");
+    a.className = "pds-button";
+    a.textContent = label;
+    a.download = filename;
+    a.href = URL.createObjectURL(new Blob([content], { type }));
+    return a;
+  }
+
+  /* ---------- UI ---------- */
+
+  const CSS = `
+#pds{background:#fff;border:1px solid #ccc;border-radius:8px;margin:20px 320px 20px 20px;padding:20px 24px;font-size:13px;line-height:1.6;max-width:760px}
+#pds h2{font-size:20px;margin:0 0 12px}#pds h2 small{color:#888;font-size:12px;font-weight:normal}
+#pds fieldset{border:1px solid #ddd;border-radius:6px;margin:0 0 14px;padding:8px 14px 12px}
+#pds legend{font-weight:bold;padding:0 6px}
+#pds label{display:block;margin:4px 0}#pds input[type=checkbox]{margin-right:6px;vertical-align:-2px}
+#pds input[type=number]{width:70px}#pds textarea{width:100%;min-height:48px;box-sizing:border-box;margin:2px 0 6px}
+#pds input[name=extraSubs]{width:60%}
+#pds .pds-subs{background:#f5f5f5;max-height:220px;overflow-y:auto;padding:6px 10px;margin:4px 0;columns:3}
+#pds .pds-subs label{margin:0}#pds .pds-mod{color:#590;font-weight:bold;margin-left:4px}
+#pds .pds-hint{color:#777}#pds .pds-warn{background:#fff4e0;border-left:3px solid #f90;padding:6px 10px;margin:8px 0}
+#pds button,#pds .pds-button{background:#0079d3;border:0;border-radius:4px;color:#fff;cursor:pointer;display:inline-block;font-size:14px;font-weight:bold;margin:4px 8px 4px 0;padding:6px 16px;text-decoration:none}
+#pds button.pds-secondary{background:#888}
+#pds .pds-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin:10px 0}
+#pds .pds-stats div{background:#f5f5f5;border-radius:6px;padding:6px 8px;text-align:center}
+#pds .pds-stats b{display:block;font-size:18px}
+#pds .pds-where{font-weight:bold}#pds .pds-activity{color:#777;min-height:1.6em}
+#pds .pds-errors{color:#b00;max-height:200px;overflow-y:auto;padding-left:18px}`;
+
+  const FORM_HTML = `
+<h2>Power Delete Suite <small>v${VERSION}</small></h2>
+<div class="pds-account"></div>
+<form id="pds-form">
+  <fieldset><legend>Actions</legend>
+    <label><input type="checkbox" name="deleteComments">Delete comments</label>
+    <label><input type="checkbox" name="deletePosts">Delete posts</label>
+    <label><input type="checkbox" name="edit">Edit comments and self posts (before deleting them, if deleting)</label>
+    <textarea name="editText" placeholder="Replacement text. Leave blank to use a random harmless sentence for each item."></textarea>
+    <label><input type="checkbox" name="export">Export matching items (CSV and JSON download at the end)</label>
+  </fieldset>
+  <fieldset><legend>Filters</legend>
+    <label>Subreddits:
+      <select name="subMode">
+        <option value="all">all subreddits</option>
+        <option value="only">only the ones ticked or typed below</option>
+        <option value="except">all except the ones ticked or typed below</option>
+      </select></label>
+    <div class="pds-sub-tools"><a href="#" data-sel="1">Select all</a> · <a href="#" data-sel="0">Select none</a>
+      <span class="pds-hint">(from your karma breakdown; <span class="pds-mod">M</span> = you moderate it)</span></div>
+    <div class="pds-subs"></div>
+    <label>Also: <input name="extraSubs" placeholder="e.g. AskReddit, pics"></label>
+    <label><input type="checkbox" name="scoreOn">Only items with a score
+      <select name="scoreDir"><option value="below">below</option><option value="above">above</option></select>
+      <input type="number" name="scoreNum" value="1"></label>
+    <label><input type="checkbox" name="dateOn">Only items
+      <select name="dateDir"><option value="older">older</option><option value="newer">newer</option></select>
+      than <input type="number" name="dateDays" min="0" step="any" value="30"> days</label>
+    <label><input type="checkbox" name="skipSaved" checked>Skip items I have saved</label>
+    <label><input type="checkbox" name="skipGilded">Skip gilded items</label>
+    <label><input type="checkbox" name="skipDistinguished" checked>Skip mod-distinguished items</label>
+  </fieldset>
+  <fieldset><legend>Options</legend>
+    <label><input type="checkbox" name="dryRun">Dry run: change nothing, just count and export what would happen</label>
+    <label><input type="checkbox" name="remember" checked>Remember these settings in this browser</label>
+  </fieldset>
+  <button type="submit">Start</button>
+</form>
+<div class="pds-run" hidden>
+  <div class="pds-where"></div>
+  <div class="pds-activity"></div>
+  <div class="pds-stats"></div>
+  <div class="pds-controls"><button type="button" class="pds-stop">Stop</button></div>
+  <div class="pds-done" hidden></div>
+  <ol class="pds-errors"></ol>
+</div>`;
+
+  const STAT_LABELS = [
+    ["seen", "Checked"],
+    ["edited", "Edited"],
+    ["deleted", "Deleted"],
+    ["ignored", "Skipped by filters"],
+    ["errors", "Errors"],
+    ["requests", "Requests"],
+    ["pages", "Pages"],
+    ["retries", "Retries"],
+  ];
+
+  const ui = {
+    root: null,
+    $(sel) {
+      return this.root.querySelector(sel);
     },
-    resetSorts: function () {
-      pd.task.paths.sorts = ["new", "hot", "top", "controversial"];
+    where(text) {
+      this.$(".pds-where").textContent = text;
+      this.activity("");
     },
-    resetTimes: function () {
-      pd.task.paths.timeframes = [
-        "all",
-        "hour",
-        "day",
-        "week",
-        "month",
-        "year",
-      ];
+    activity(text) {
+      if (this.root) this.$(".pds-activity").textContent = text;
     },
-    bindUI: function () {
-      $("#pd__form").submit(function (e) {
-        e.preventDefault();
-        pd.setup.createProcessStream();
-        var validation = pd.helpers.validate();
-        window.pd_processing = validation.valid;
-        if (validation.valid) {
-          $("#pd__central .complete, #pd__form").hide();
-          $("#pd__central .processing").show();
-          pd.actions.page.next();
-        } else {
-          alert(validation.reason);
+    error(where, message) {
+      const li = document.createElement("li");
+      li.textContent = `${where}: ${message}`;
+      this.$(".pds-errors").append(li);
+    },
+    update() {
+      const stats = app.stats;
+      const box = this.$(".pds-stats");
+      box.textContent = "";
+      for (const [key, label] of STAT_LABELS) {
+        const div = document.createElement("div");
+        const b = document.createElement("b");
+        b.textContent = stats[key];
+        div.append(b, label);
+        if (key === "ignored" && stats.ignored) {
+          div.title = Object.entries(stats.reasons)
+            .map(([r, n]) => `${r}: ${n}`)
+            .join("\n");
         }
-      });
-      $(".pd__q").click(function (e) {
-        e.preventDefault();
-        alert($(this).closest("[data-help]").attr("data-help"));
-      });
-      $("#pd__form input").change(function () {
-        pd.helpers.saveSettings();
-      });
-      $(".mass_sel").click(function () {
-        $(this)
-          .closest(".xtr-section")
-          .find("input")
-          .prop("checked", $(this).hasClass("sel_all"));
-        pd.helpers.saveSettings();
-      });
-      $(".gt-toggle").change(function () {
-        var greaterThan = $(this).hasClass("greater");
-        $(this).attr(
-          "class",
-          "gt-toggle hidden " + (greaterThan ? "less" : "greater"),
-        );
-      });
-      $(".num-only").blur(function () {
-        $(this).val(
-          $(this)
-            .val()
-            .replace(/[^\d-]/g, ""),
-        );
-        $(this).change();
-      });
-      $(".pd__insert").click(function () {
-        $($(this).attr("data-target")).val($(this).attr("data-value")).change();
-      });
+        box.append(div);
+      }
+      document.title = `${stats.deleted} deleted · ${stats.seen} checked | Power Delete Suite`;
     },
-  },
-  helpers: {
-    validate: function () {
-      if (pd.task.config.isEditing && pd.task.config.editText === "") {
-        var confirmEmptyEdit = window.confirm(
-          "You have not entered any text to edit your posts to; junk text will be used instead.",
-        );
-        return {
-          valid: !!confirmEmptyEdit,
-          reason: confirmEmptyEdit
-            ? "valid"
-            : "Please enter something to edit your comments / self posts to.",
-        };
-      } else if (pd.filters.score && $("#pd_score-num").val() === "") {
-        return { valid: false, reason: "Please enter a score to filter with." };
-      } else if (
-        !(
-          pd.task.config.isRemovingPosts ||
-          pd.task.config.isEditing ||
-          pd.task.config.isRemovingComments ||
-          pd.task.config.isExporting
+  };
+
+  function addSubreddits(container) {
+    const subs = [...document.querySelectorAll("#per-sr-karma tbody th")]
+      .map((th) => th.textContent.trim())
+      .filter(Boolean);
+    subs.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    const modded = new Set(
+      [...document.querySelectorAll("#side-mod-list li")].map((li) =>
+        li.textContent
+          .trim()
+          .replace(/^\/?r\//i, "")
+          .toLowerCase(),
+      ),
+    );
+    for (const sub of subs) {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.name = "sub";
+      box.value = sub;
+      label.append(box, sub);
+      if (modded.has(sub.toLowerCase())) {
+        const m = document.createElement("span");
+        m.className = "pds-mod";
+        m.textContent = "M";
+        label.append(m);
+      }
+      container.append(label);
+    }
+    if (subs.length === 0) {
+      container.textContent =
+        "No karma breakdown on this page; type subreddit names below instead.";
+    }
+  }
+
+  function showForm() {
+    ui.$("#pds-form").hidden = false;
+    ui.$(".pds-run").hidden = true;
+    document.title = `${app.user} | Power Delete Suite`;
+  }
+
+  async function start(form) {
+    const values = readForm(form);
+    const plan = buildPlan(values);
+    const problem = validate(plan);
+    if (problem) return alert(problem);
+    const destructive =
+      !plan.dryRun && (plan.deleteComments || plan.deletePosts || plan.edit);
+    if (
+      destructive &&
+      !confirm(
+        `This permanently changes content on u/${app.user}. It cannot be undone. Continue?`,
+      )
+    )
+      return;
+
+    app.stats = {
+      seen: 0,
+      edited: 0,
+      deleted: 0,
+      ignored: 0,
+      errors: 0,
+      requests: 0,
+      pages: 0,
+      retries: 0,
+      reasons: {},
+    };
+    app.handled = new Map();
+    app.exported = [];
+    app.stopping = false;
+    app.running = true;
+    app.provenComplete = false;
+    window.addEventListener("beforeunload", warnOnLeave);
+
+    form.hidden = true;
+    ui.$(".pds-run").hidden = false;
+    ui.$(".pds-controls").hidden = false;
+    ui.$(".pds-done").hidden = true;
+    ui.$(".pds-errors").textContent = "";
+    ui.update();
+
+    const started = Date.now();
+    let stopped = false;
+    try {
+      await run(plan);
+    } catch (err) {
+      if (!(err instanceof Stopped)) {
+        app.stats.errors++;
+        ui.error("run", err.message);
+      }
+      stopped = err instanceof Stopped;
+    }
+    app.running = false;
+    window.removeEventListener("beforeunload", warnOnLeave);
+    finish(plan, stopped, Date.now() - started);
+  }
+
+  function warnOnLeave(e) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+
+  function finish(plan, stopped, elapsedMs) {
+    const stats = app.stats;
+    ui.update();
+    ui.where(
+      stopped
+        ? "Stopped."
+        : plan.dryRun
+          ? "Dry run finished. Nothing was changed."
+          : "Finished.",
+    );
+    ui.$(".pds-controls").hidden = true;
+    const done = ui.$(".pds-done");
+    done.hidden = false;
+    done.textContent = "";
+
+    const p = document.createElement("p");
+    const mins = Math.round(elapsedMs / 6000) / 10;
+    p.textContent = `Checked ${stats.seen} items with ${stats.requests} requests in ${mins} min.`;
+    done.append(p);
+
+    if (!stopped && !plan.dryRun && stats.deleted > 0 && !app.provenComplete) {
+      const warn = document.createElement("p");
+      warn.className = "pds-warn";
+      warn.textContent =
+        "Reddit only shows about 1000 items per listing. If you had more than that, some older items may not have been reachable yet. Run it again later to catch them.";
+      done.append(warn);
+    }
+
+    if (plan.export && app.exported.length) {
+      const stamp = new Date().toISOString().slice(0, 10);
+      done.append(
+        downloadLink(
+          `Download CSV (${app.exported.length})`,
+          `reddit-${app.user}-${stamp}.csv`,
+          "text/csv;charset=utf-8",
+          toCsv(app.exported),
+        ),
+        downloadLink(
+          "Download JSON",
+          `reddit-${app.user}-${stamp}.json`,
+          "application/json",
+          JSON.stringify(app.exported, null, 2),
+        ),
+      );
+    }
+
+    const again = document.createElement("button");
+    again.type = "button";
+    again.className = "pds-secondary";
+    again.textContent = "Back to settings";
+    again.addEventListener("click", showForm);
+    done.append(document.createElement("br"), again);
+  }
+
+  function mount() {
+    for (const el of document.querySelectorAll(
+      ".sitetable, .neverEndingReddit, #pds, #pds-style",
+    ))
+      el.remove();
+    const style = document.createElement("style");
+    style.id = "pds-style";
+    style.textContent = CSS;
+    document.head.append(style);
+
+    const root = document.createElement("div");
+    root.id = "pds";
+    root.innerHTML = FORM_HTML;
+    (
+      document.querySelector("body > .content[role='main']") || document.body
+    ).append(root);
+    ui.root = root;
+
+    const account = root.querySelector(".pds-account");
+    account.textContent = `Signed in as u/${app.user}. `;
+    const link = document.createElement("a");
+    link.href = REPO_URL;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Help and source";
+    account.append(link);
+
+    addSubreddits(root.querySelector(".pds-subs"));
+    const form = root.querySelector("#pds-form");
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        writeForm(form, JSON.parse(saved));
+      } catch {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    }
+
+    form.addEventListener("change", () => saveSettings(form));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      start(form);
+    });
+    root.querySelector(".pds-sub-tools").addEventListener("click", (e) => {
+      const sel = e.target.getAttribute("data-sel");
+      if (sel === null) return;
+      e.preventDefault();
+      for (const box of root.querySelectorAll(".pds-subs input"))
+        box.checked = sel === "1";
+      saveSettings(form);
+    });
+    root.querySelector(".pds-stop").addEventListener("click", () => {
+      app.stopping = true;
+      ui.activity("Stopping after the current request…");
+      if (wake) wake();
+    });
+    showForm();
+  }
+
+  async function init() {
+    if (!document.getElementById("header-bottom-right")) {
+      if (
+        confirm(
+          "Power Delete Suite runs on old Reddit. Go to your old Reddit profile now?",
         )
       ) {
-        return {
-          valid: false,
-          reason:
-            "There are no actions chosen, so we've got nothing to do. Please select an action.",
-        };
+        location.href = "https://old.reddit.com/user/me/overview";
       }
-      return { valid: true, reason: "valid" };
-    },
-    shouldBeActedOn: function (item) {
-      var check = {
-        subs:
-          !pd.filters.subs.enabled ||
-          (pd.filters.subs.enabled &&
-            $.inArray(item.data.subreddit, pd.filters.subs.list) >= 0),
-        gold: !(pd.filters.gilded && item.data.gilded == 1),
-        saved: !(pd.filters.saved && item.data.saved == true),
-        mod: !(pd.filters.mod && item.data.distinguished != null),
-        score:
-          !pd.filters.score.enabled ||
-          (pd.filters.score.enabled &&
-            ((pd.filters.score.gt === true &&
-              parseFloat(item.data.score) > pd.filters.score.num) ||
-              (pd.filters.score.gt === false &&
-                parseFloat(item.data.score) < pd.filters.score.num))),
-        date:
-          !pd.filters.date.enabled ||
-          (pd.filters.date.enabled &&
-            ((pd.filters.date.gt === true &&
-              parseFloat(item.data.created_utc) > pd.filters.date.num) ||
-              (pd.filters.date.gt === false &&
-                parseFloat(item.data.created_utc) < pd.filters.date.num))),
-      };
-      for (var key in check) {
-        if (!check[key]) {
-          pd.task.info.ignoreReasons[key]++;
-          pd.task.items[0].pdIgnoreReasons = check;
-        }
-      }
-      return (
-        check.subs &&
-        check.gold &&
-        check.saved &&
-        check.mod &&
-        check.score &&
-        check.date
-      );
-    },
-    csvEscape: function (str) {
-      return str.replace(/#/g, "%23").replace(/'/g, "`").replace(/"/g, '""');
-    },
-    csvCell: function (str) {
-      return '"' + str + '",';
-    },
-    getSettings: function () {
-      return localStorage.getItem("pd_storage")
-        ? JSON.parse(localStorage.getItem("pd_storage"))
-        : false;
-    },
-    restoreSettings: function () {
-      var settings = pd.helpers.getSettings(),
-        rememberSettings = $("#pd__remember").is(":checked");
-      if (settings !== false && rememberSettings) {
-        $("#pd__form input").prop("checked", false).val(""); //Reset all
-        for (var i = 0; i < settings.length; i++) {
-          var setting = settings[i],
-            selector = "*[name='" + setting.name + "']";
-          if (setting.value == "on" || setting.value === "") {
-            $(selector).prop("checked", true);
-          } else {
-            $(selector).val(setting.value);
-          }
-        }
-        $(".gt-toggle").not(":checked").change();
-      }
-    },
-    saveSettings: function () {
-      if ($("#pd__remember").is(":checked")) {
-        if (!$("#pd__subreddits").is(":checked")) {
-          $("#pd__sub-list input").prop("checked", false);
-        }
-        localStorage.setItem(
-          "pd_storage",
-          JSON.stringify($("#pd__form").serializeArray()),
-        );
-      } else {
-        localStorage.removeItem("pd_storage");
-      }
-    },
-  },
-  actions: {
-    page: {
-      next: function () {
-        if (pd.debugging && pd.task.info.donePages % 5 == 3) {
-          pd.actions.page.shift();
-        }
-        if (pd.task.paths.sections.length > 0) {
-          pd.ui.updateDisplay();
-          pd.actions.page.handle();
-        } else {
-          pd.ui.done();
-        }
-      },
-      shift: function () {
-        if (
-          pd.task.paths.sorts[0] === "top" ||
-          pd.task.paths.sorts[0] === "controversial"
-        ) {
-          pd.task.paths.timeframes.splice(0, 1);
-          if (pd.task.paths.timeframes.length === 0) {
-            pd.setup.resetTimes();
-            pd.task.paths.sorts.splice(0, 1);
-            if (pd.task.paths.sorts.length === 0) {
-              pd.setup.resetSorts();
-              pd.task.paths.sections.splice(0, 1);
-            }
-          }
-          return false;
-        }
-
-        pd.task.paths.sorts.splice(0, 1);
-        if (pd.task.paths.sorts.length === 0) {
-          pd.setup.resetSorts();
-          pd.task.paths.sections.splice(0, 1);
-        }
-        return true;
-      },
-      handle: function () {
-        pd.task.pageCalls++;
-        $.ajax({
-          url: pd.endpoints[pd.task.paths.sections[0]],
-          data: {
-            q:
-              pd.task.paths.sections[0] == "search"
-                ? "author:" +
-                  pd.config.user +
-                  (!pd.task.config.isRemovingPosts &&
-                  !pd.task.config.isExporting
-                    ? " self:1"
-                    : "")
-                : null,
-            after: pd.task.after,
-            sort: pd.task.paths.sorts[0],
-            t: pd.task.paths.timeframes[0],
-          },
-        }).then(
-          function (resp) {
-            if (resp.data) {
-              var children = resp.data.children;
-              pd.task.info.donePages++;
-              if (children.length > 0) {
-                pd.task.info.doneItems = 0;
-                pd.task.info.numItems = children.length;
-                pd.task.items = children;
-                pd.actions.children.handleGroup();
-              } else {
-                pd.task.after = "";
-                pd.actions.page.shift();
-                pd.actions.page.next();
-              }
-            } else {
-              pd.task.info.errors++;
-              if (
-                confirm(
-                  "Reddit seems to be under heavy load. Would you like to continue processing?",
-                )
-              ) {
-                pd.actions.page.shift();
-                pd.actions.page.handle();
-              } else {
-                pd.ui.done();
-              }
-            }
-          },
-          function () {
-            pd.task.info.errors++;
-            if (
-              confirm(
-                "Error getting " +
-                  pd.task.paths.sections[0] +
-                  " page. Would you like to retry?",
-              )
-            ) {
-              pd.actions.page.handle();
-            } else {
-              pd.actions.page.shift();
-              pd.actions.page.next();
-            }
-          },
-        );
-      },
-    },
-    children: {
-      handleGroup: function () {
-        pd.ui.updateDisplay();
-        if (pd.task.items.length > 0) {
-          pd.actions.children.handleSingle();
-        } else {
-          pd.actions.page.next();
-        }
-      },
-      handleSingle: function () {
-        pd.ui.updateDisplay();
-        var item = pd.task.items[0],
-          shouldBeActedOn = pd.helpers.shouldBeActedOn(item),
-          earlyExitNewItems =
-            pd.task.paths.sorts[0] == "new" &&
-            pd.filters.date.gt === true &&
-            pd.task.items[0].pdIgnoreReasons &&
-            !pd.task.items[0].pdIgnoreReasons.date;
-
-        if (earlyExitNewItems) {
-          console.log("Skipping the rest of the things sorted by new");
-          pd.task.items[0].pdIgnored = true;
-          pd.actions.children.finishItem();
-          pd.actions.page.shift();
-          pd.actions.page.next();
-        } else if (shouldBeActedOn) {
-          if (
-            !item.pdEdited &&
-            (item.data.is_self || item.kind == "t1") &&
-            pd.task.config.isEditing
-          ) {
-            pd.actions.edit(item);
-          } else if (
-            !item.pdDeleted &&
-            ((item.kind == "t3" && pd.task.config.isRemovingPosts) ||
-              (item.kind == "t1" && pd.task.config.isRemovingComments))
-          ) {
-            pd.actions.delete(item);
-          } else {
-            pd.actions.children.finishItem();
-            pd.actions.children.handleGroup();
-          }
-        } else {
-          pd.task.items[0].pdIgnored = true;
-          pd.actions.children.finishItem();
-          pd.actions.children.handleGroup();
-        }
-      },
-      finishItem: function () {
-        pd.task.after = pd.task.items[0].pdDeleted
-          ? pd.task.after
-          : pd.task.items[0].data.name;
-        pd.task.info.doneItems++;
-        pd.task.info.deleted += pd.task.items[0].pdDeleted ? 1 : 0;
-        pd.task.info.edited += pd.task.items[0].pdEdited ? 1 : 0;
-        pd.task.info.ignored += pd.task.items[0].pdIgnored ? 1 : 0;
-        if (pd.task.config.isExporting && !pd.task.items[0].pdIgnored) {
-          pd.actions.children.exportItem(pd.task.items[0]);
-        }
-        pd.task.items.splice(0, 1);
-      },
-      exportItem: function (item) {
-        var str = "";
-        if (pd.exportItems.length == 0) {
-          str += pd.helpers.csvCell("Title");
-          str += pd.helpers.csvCell("Body");
-          str += pd.helpers.csvCell("Permalink");
-          str += pd.helpers.csvCell("Score");
-          str += pd.helpers.csvCell("Timestamp UTC");
-          str += pd.helpers.csvCell("Actions");
-          pd.exportItems.push(str);
-        }
-
-        if (pd.exportIds.indexOf(item.data.id) == -1) {
-          str = "";
-          str += pd.helpers.csvCell(
-            pd.helpers.csvEscape(item.data.title ? item.data.title : ""),
-          );
-          str += pd.helpers.csvCell(
-            pd.helpers.csvEscape(
-              item.data.body
-                ? item.data.body
-                : item.data.selftext
-                  ? item.data.selftext
-                  : "",
-            ),
-          );
-          str += pd.helpers.csvCell(
-            item.data.permalink
-              ? "https://reddit.com" + item.data.permalink
-              : "https://reddit.com/r/" +
-                  item.data.subreddit +
-                  "/comments/" +
-                  item.data.link_id.replace(/^t\d_/, "") +
-                  "/x/" +
-                  item.data.id +
-                  "?context=3",
-          );
-          str += pd.helpers.csvCell(item.data.score);
-          str += pd.helpers.csvCell(item.data.created_utc);
-          str += pd.helpers.csvCell(
-            (item.pdEdited ? "edited " : "") +
-              (item.pdDeleted ? "deleted " : ""),
-          );
-          pd.exportItems.push(str);
-          pd.exportIds.push(item.data.id);
-          pd.task.info.exported++;
-        }
-      },
-    },
-    delete: function (item) {
-      setTimeout(() => {
-        if (pd.performActions) {
-          $.ajax({
-            url: "/api/del",
-            method: "post",
-            data: {
-              id: item.data.name,
-              executed: "deleted",
-              uh: pd.config.uh,
-              renderstyle: "html",
-            },
-          }).then(
-            function () {
-              pd.task.items[0].pdDeleted = true;
-              pd.actions.children.handleSingle();
-            },
-            function () {
-              pd.task.info.errors++;
-              if (
-                confirm(
-                  "Error deleting " +
-                    (item.kind == "t3" ? "post" : "comment") +
-                    ", would you like to retry?",
-                )
-              ) {
-                pd.actions.children.handleSingle();
-              } else {
-                pd.actions.children.finishItem();
-                pd.actions.children.handleGroup();
-              }
-            },
-          );
-        } else {
-          pd.task.items[0].pdDeleted = true;
-          pd.task.after = pd.task.items[0].data.name;
-          pd.actions.children.handleSingle();
-        }
-      }, 5000);
-    },
-    edit: function (item) {
-      setTimeout(() => {
-        if (pd.performActions) {
-          var editString =
-            pd.task.config.editText ||
-            pd.editStrings[Math.floor(Math.random() * pd.editStrings.length)];
-          $.ajax({
-            url: "/api/editusertext",
-            method: "post",
-            data: {
-              thing_id: item.data.name,
-              text: editString,
-              id: "#form-" + item.data.name,
-              r: item.data.subreddit,
-              uh: pd.config.uh,
-              renderstyle: "html",
-            },
-          }).then(
-            function () {
-              pd.task.items[0].pdEdited = true;
-              pd.actions.children.handleSingle();
-            },
-            function () {
-              pd.task.info.errors++;
-              if (
-                !confirm(
-                  "Error editing " +
-                    (item.kind == "t3" ? "post" : "comment") +
-                    ", would you like to retry?",
-                )
-              ) {
-                item.pdEdited = true;
-              }
-              pd.actions.children.handleSingle();
-            },
-          );
-        } else {
-          pd.task.items[0].pdEdited = true;
-          pd.actions.children.handleSingle();
-        }
-      }, 5000);
-    },
-  },
-  ui: {
-    updateDisplay: function () {
-      $("#pd__central h2")
-        .first()
-        .html(
-          "Power Delete Suite v" +
-            pd.version +
-            " <br/>" +
-            "<small>" +
-            pd.task.paths.sections[0] +
-            "/" +
-            pd.task.paths.sorts[0] +
-            "/" +
-            pd.task.paths.timeframes[0] +
-            "</small>",
-        );
-      pd.task.info.numPages =
-        pd.task.info.donePages +
-        (pd.task.paths.sections.length - 1) * 4 +
-        pd.task.paths.sorts.length;
-      $("#progress_page .bar").css(
-        "width",
-        Math.round((1000 * pd.task.info.donePages) / pd.task.info.numPages) /
-          10 +
-          "%",
-      );
-      $("#progress_page .text")
-        .attr("data-top", pd.task.info.donePages)
-        .attr("data-bottom", pd.task.info.numPages);
-      if (pd.task.info.numItems > 0) {
-        $("#progress_item .bar").css(
-          "width",
-          Math.round((1000 * pd.task.info.doneItems) / pd.task.info.numItems) /
-            10 +
-            "%",
-        );
-        $("#progress_item .text")
-          .attr("data-top", pd.task.info.doneItems)
-          .attr("data-bottom", pd.task.info.numItems);
-      }
-
-      $(".progress__byline .edited")
-        .addClass(pd.task.info.edited > 0 ? "visible" : "")
-        .find(".num")
-        .attr("data-num", pd.task.info.edited);
-      $(".progress__byline .deleted")
-        .addClass(pd.task.info.deleted > 0 ? "visible" : "")
-        .find(".num")
-        .attr("data-num", pd.task.info.deleted);
-      $(".progress__byline .errors")
-        .addClass(pd.task.info.errors > 0 ? "visible" : "")
-        .find(".num")
-        .attr("data-num", pd.task.info.errors);
-      $(".progress__byline .exported")
-        .addClass(pd.task.info.exported > 0 ? "visible" : "")
-        .find(".num")
-        .attr("data-num", pd.task.info.exported);
-      $(".progress__byline .ignored")
-        .addClass(pd.task.info.ignored > 0 ? "visible" : "")
-        .find(".num")
-        .attr("data-num", pd.task.info.ignored);
-      for (var key in pd.task.info.ignoreReasons) {
-        if (!!pd.task.info.ignoreReasons[key]) {
-          if ($(".progress__byline .ignored .reasons ." + key).length == 0) {
-            $(".progress__byline .ignored .reasons").prepend(
-              '<div class="' + key + '">' + key + ": </div>",
-            );
-          }
-          $(".progress__byline .ignored .reasons ." + key).attr(
-            "data-num",
-            pd.task.info.ignoreReasons[key],
-          );
-        }
-      }
-
-      $("#progress__item-output").attr(
-        "class",
-        pd.task.info.ignored > 0 &&
-          (pd.task.info.deleted > 0 || pd.task.info.edited > 0)
-          ? "twocol"
-          : "onecol",
-      );
-
-      pd.task.info.ajaxCalls =
-        pd.task.info.errors +
-        pd.task.info.edited +
-        pd.task.info.deleted +
-        pd.task.info.donePages;
-      document.title = pd.config.user + " | " + pd.task.info.ajaxCalls;
-    },
-    done: function () {
-      pd.ui.updateDisplay();
-      window.pd_processing = false;
-      document.title =
-        $("#header-bottom-right .user a").first().text() +
-        " | Power Delete Suite";
-      $("#pd__central h2")
-        .first()
-        .text("Power Delete Suite v" + pd.version);
-
-      if (
-        pd.task.info.edited + pd.task.info.deleted > 0 ||
-        pd.task.config.isExporting
-      ) {
-        $("#pd__central .complete .summary").html(
-          "<p>Completed after making " +
-            pd.task.info.ajaxCalls +
-            ' calls to the reddit servers.</p> <p>If you need to re run the script, <a class="restart">click here to go back to the beginning!</a></p>',
-        );
-      } else {
-        $("#pd__central .complete .summary").html(
-          "<p>All Done! It seems like all " +
-            pd.task.info.ignored +
-            ' items we came across were ignored.</p> <p>If you need to re run the script, <a class="restart">click here to go back to the beginning!</a></p>',
-        );
-      }
-      $("#pd__central .complete .summary .restart").click(function () {
-        pd.init();
-      });
-
-      var numSubs = $("#pd__sub-list input:checked").length;
-      $("#pd__sub-list input").prop("checked", false);
-      var debugInfo =
-        JSON.stringify($("#pd__form").serializeArray()) +
-        " number of subreddits: " +
-        numSubs;
-
-      $("#pd__central .complete .goodbye").html(
-        '<hr/><h3 class="submit-bug">' +
-          "<div>Having trouble?</div>" +
-          '<div><a href="https://www.reddit.com/message/compose?to=j0be&subject=PowerDeleteSuite%20Config&message=' +
-          encodeURIComponent(debugInfo) +
-          '" target="_blank">Send /u/j0be a message with your current settings.</a></div>' +
-          "<div><small>(for privacy, subreddit list is not included)</small></div>" +
-          "</h3>",
-      );
-
-      if (pd.task.config.isExporting && pd.exportItems.length > 0) {
-        $("#pd__central .complete .goodbye").prepend(
-          '<hr/><a class="export-button" href=\'data:text/csv;charset=utf-8,' +
-            pd.exportItems.join("%0A") +
-            '\' download="PowerDeleteSuiteExport.csv">Download Exported Items</a>',
-        );
-      }
-
-      $("#pd__central .processing, #pd__form").hide();
-      $("#pd__central .complete").show();
-    },
-  },
-  error: function () {
-    var reset = confirm(
-      "We ran into an error. Why not tell /u/j0be what you were doing to break it?\r\n\r\nWould you like to restart the script?",
-    );
-    window.pd_processing = false;
-    if (reset) {
-      pd.init();
+      return;
     }
-    return true;
-  },
-  performActions: true,
-  debugging: false,
-};
-pd.init();
+    let me;
+    try {
+      me = await (
+        await fetch("/api/me.json", { credentials: "same-origin" })
+      ).json();
+    } catch {
+      me = null;
+    }
+    if (!me || !me.data || !me.data.name || !me.data.modhash) {
+      alert(
+        "Power Delete Suite couldn't find your Reddit login. Log in on old.reddit.com and try again.",
+      );
+      return;
+    }
+    app.user = me.data.name;
+    app.modhash = me.data.modhash;
+    mount();
+  }
+
+  init();
+})();

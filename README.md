@@ -1,56 +1,54 @@
 # Power Delete Suite
 
-Why use the Power Delete Suite instead of the other mass reddit deletion scripts?
+Bulk edit, delete and export your own Reddit comments and posts. It runs in your browser on old Reddit, using the session you are already logged in with: no password, no third-party servers, no tracking. It only talks to Reddit, and to GitHub once to download the script.
 
-1. There is complete privacy built in. There are no callbacks to any personal servers, no tracking, or logging. You don't even have to enter your password. EVER. *\*ahem, shreddit\** You are completely anonymous.
-2. There is NO NEED to use never ending reddit to load as many comments / submissions. This script uses the actual Reddit API endpoints to edit and delete instead of automating clicks on delete and edit buttons. *\*ahem, reddit overwrite\**
-3. It's pretty damn thorough. It will first load up your comments page(s), then load your submissions page(s), then do searches with the reddit search api. With EACH of those, it sorts by new, then hot, then top, then controversial. And if we're sorting by top or controversial, it will loop through the timeframes as well (all, year, month, week, day, hour). This makes sure to grab everything it can possibly find.
-4. It has FILTERS! You can make choices about what you want deleted. Filters include:
-   * choosing which subreddits to perform actions on
-   * filtering based on the item's score
-   * filtering based on the item's date time
-   * excluding gilded comments and posts
-   * excluding saved comments and posts
-   * excluding mod distinguished comments and posts
-5. When editing comments, you choose what you want it to be edited to. I'm not going to do some self promo bullshit on your account. What you edit it to is your own business. *\*ahem, reddit overwrite\**
-   * If you are both editing AND deleting, it makes sure to edit the comment or self post BEFORE deleting it.
-   * Many subreddits have Automoderator configs that could be triggered when you edit, so avoid putting anything unsavory or overly paranoid in your edits
-6. You can do an export of all the content you filter, whether or not you're deleting or editing!
-7. It pulls the latest version from github, so whenever I add new features or fix bugs, you have it instantly!
-8. It was built by /u/j0be, a well known reddit user with a long reddit history and moderates several large subreddits. This means you don't just have to implicitly trust "some random person you can't track down." *\*ahem, reddit overwrite\**
+This is a fork of [j0be/PowerDeleteSuite](https://github.com/j0be/PowerDeleteSuite), rewritten in version 2.
 
-## Screenshots
- 
-![Power Delete Suite Control Center](http://i.imgur.com/Fh5HsAD.png)
- 
-## Installation
+## What it does
 
-Click on the name of your browser below to expand the instructions.
-When you get to the step that refers to pasting code, this is the code to copy and paste:
+- **Delete** comments, posts, or both.
+- **Edit** comments and self posts first (to your own text, or a random harmless sentence), so archived copies show the edit rather than the original.
+- **Export** everything that matches your filters as CSV and JSON, with or without changing anything.
+- **Filter** by subreddit (only these, or all except these), score, age, and skip saved, gilded or mod-distinguished items.
+- **Dry run** to see what would happen without changing anything, and a **Stop** button to end a run at any time.
+
+## How it finds everything
+
+Reddit shows at most about 1000 items in any one listing. To reach further back, the script walks your comments and posts sorted by new, hot, top and controversial (top and controversial across every time range), and searches your posts as well. Each item is handled once, however many listings it appears in.
+
+If the first listing ends before 1000 items, that listing held your whole history, so the script stops there instead of walking the rest. If you have more than 1000 items, some old ones may only become visible after Reddit refreshes its listings: the script tells you when that may be the case, and running it again later picks them up.
+
+## Rate limits
+
+The script follows Reddit's rate-limit headers (`X-Ratelimit-Remaining` and `X-Ratelimit-Reset`): it works at full speed while your budget lasts, then waits for the window to reset. If Reddit answers "too many requests" or "you are doing that too much", it waits as long as Reddit asks and retries. If Reddit sends no rate-limit headers, it paces itself at one request a second. Listings are read 100 items at a time, the most Reddit allows.
+
+## Install
+
+Make a bookmark with this as its address (URL):
 
 ```
-javascript:(function() { window.bookmarkver = '1.4'; var isReddit = document.location.hostname.split('.').slice(-2).join('.') === 'reddit.com'; var isOverview = !! document.location.href.match(/\/overview\b/i); if (isReddit && isOverview) { var cachBustUrl = 'https://raw.githubusercontent.com/j0be/PowerDeleteSuite/master/powerdeletesuite.js?' + (new Date().getDate()); fetch(cachBustUrl).then(function(response) { return response.text(); }).then(function(data) { var script = document.createElement('script'); script.id = 'pd-script'; script.innerHTML = data; document.getElementsByTagName('head')[0].appendChild(script); }).catch(function() { alert('Error retrieving PowerDeleteSuite from GitHub'); }); } else if (confirm('This script can only be run from your own user profile on Reddit. Would you like to go there now?')) { document.location = 'https://old.reddit.com/user/me/overview'; } else { alert('Please go to your Reddit profile before running this script'); } })();
+javascript: (function () { if ( !/(^|\.)reddit\.com$/.test(location.hostname) || location.pathname.indexOf("/user/") !== 0 ) { if ( confirm("Power Delete Suite runs on your Reddit profile. Go there now?") ) { location.href = "https://old.reddit.com/user/me/overview"; } return; } fetch( "https://raw.githubusercontent.com/sombreserotonin/powerdeletesuite/master/powerdeletesuite.js?" + Date.now(), ) .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.text(); }) .then(function (code) { var script = document.createElement("script"); script.id = "pd-script"; script.textContent = code; document.head.appendChild(script); }) .catch(function (err) { alert("Couldn't download Power Delete Suite from GitHub: " + err.message); }); })();
 ```
 
 <details>
 <summary>Firefox</summary>
 
-1. Open the Hamburger menu
+1. Open the hamburger menu
 1. Click "Bookmarks"
 1. Click "Manage Bookmarks"
 1. Right click on empty space
 1. Click "Add Bookmark"
-1. Paste the above code into the URL section
+1. Paste the above code into the URL field
 1. Click "Save"
 
 </details>
 <details>
-<summary>Chromium/Chrome</summary>
+<summary>Chrome, Chromium and Brave</summary>
 
 1. Go to `chrome://bookmarks/`
 1. Right click on empty space
 1. Click "Add new bookmark"
-1. Paste the above code into the URL section
+1. Paste the above code into the URL field
 1. Click "Save"
 
 </details>
@@ -60,30 +58,30 @@ javascript:(function() { window.bookmarkver = '1.4'; var isReddit = document.loc
 1. Press the three dots
 1. Click "Favorites"
 1. Click on the star with a plus icon
-1. Right click the new favorite
+1. Right click the new favourite
 1. Click "Edit"
-1. Paste the above code into the URL section
-1. Click "Save"
-
-</details>
-<details>
-<summary>Brave</summary>
-
-1. Go to `chrome://bookmarks`
-1. Right click on empty space
-1. Click "Add new bookmark"
-1. Paste the above code into the URL section
+1. Paste the above code into the URL field
 1. Click "Save"
 
 </details>
 
-## Usage
+Prefer a userscript manager (Tampermonkey, Violentmonkey)? Install [`powerdeletesuite.user.js`](powerdeletesuite.user.js) instead: it adds a **PDS** link to the header of old Reddit profile pages.
 
-1. Go to your [account overview](https://old.reddit.com/u/me/overview).
-1. Click on the bookmark you made while focused on the account overview tab.
-1. Adjust settings to your preferences.
- 
-## Bugs / Issues?
- 
-Feel free to subscribe to [/r/PowerDeleteSuite/](https://www.reddit.com/r/PowerDeleteSuite/) where I will make a post every time that I make an update to the script!
- 
+## Use
+
+1. Go to your profile on old Reddit: <https://old.reddit.com/user/me/overview>.
+1. Click the bookmark (or the **PDS** link).
+1. Choose actions and filters. Try a dry run with export first if you are unsure.
+1. Click **Start**. Keep the tab open until it says it has finished.
+
+Settings are remembered in your browser if "Remember these settings" is ticked.
+
+## Development
+
+The whole tool is `powerdeletesuite.js`, a single file with no dependencies. The tests run it in Chromium against a mock of the Reddit endpoints it uses (`test/mock-reddit.js`), including the 1000-item cap, stale listings, rate-limit headers and 429 responses:
+
+```
+npm test
+```
+
+They need Node 18 or later and Playwright with Chromium (`npm install && npx playwright install chromium`).
