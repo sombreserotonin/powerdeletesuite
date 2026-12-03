@@ -68,7 +68,7 @@ javascript: (function () { if ( !/(^|\.)reddit\.com$/.test(location.hostname) ||
 
 </details>
 
-Prefer a userscript manager (Tampermonkey, Violentmonkey)? Install [`powerdeletesuite.user.js`](powerdeletesuite.user.js) instead: it adds a **PDS** link to the header of old Reddit profile pages.
+Prefer a userscript manager (Tampermonkey, Violentmonkey)? Install [`powerdeletesuite.user.js`](powerdeletesuite.user.js) instead: it adds a **PDS** link to the header of profile pages in the old Reddit layout.
 
 ## Use
 
@@ -78,6 +78,12 @@ Prefer a userscript manager (Tampermonkey, Violentmonkey)? Install [`powerdelete
 1. Click **Start**. Keep the tab open until it says it has finished.
 
 Settings are remembered in your browser if "Remember these settings" is ticked.
+
+## Security
+
+The script runs inside your logged-in Reddit tab, so it can do anything you can do there. It only sends requests to Reddit, and builds its whole interface itself: nothing is loaded from wikis or other sites.
+
+The bookmark downloads the latest `powerdeletesuite.js` from this repository's `master` branch each time you run it. Fixes reach you without reinstalling, but you are trusting whoever can push to this repository. To run a fixed version instead, replace `master` in the bookmark with a commit ID from the [history](https://github.com/sombreserotonin/powerdeletesuite/commits/master): it then stays the same until you edit the bookmark again.
 
 ## Development
 

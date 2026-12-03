@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Power Delete Suite
 // @namespace    pds
-// @version      2.0.0
-// @description  Adds a Power Delete Suite button to old Reddit profile pages.
+// @version      2.1.0
+// @description  Adds a Power Delete Suite button to Reddit profile pages in the old layout.
 // @match        https://old.reddit.com/user/*
+// @match        https://www.reddit.com/user/*
 // @grant        none
 // ==/UserScript==
 
