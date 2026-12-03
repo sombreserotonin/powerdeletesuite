@@ -17,6 +17,10 @@ function createReddit(opts = {}) {
     comments: 0,
     posts: 0,
     cache: "live", // "stale": each listing is frozen the first time it is requested
+    // "snapshot": every listing is built from the items alive at one moment, rebuilt after snapshotTtlMs
+    snapshotTtlMs: 0,
+    sameOrder: false, // every sort gives the same order, so nothing past the cap is reachable
+    rotateModhashAfter: 0, // the session token changes after this many writes
     cap: 1000,
     budget: 1000, // requests per rate-limit window
     windowMs: 1000,
@@ -80,10 +84,15 @@ function createReddit(opts = {}) {
   let windowStart = Date.now();
   let used = 0;
   let editRateLimits = o.rateLimitEdits;
+  let modhash = MODHASH;
+  let snapshot = null;
+  let snapshotAt = 0;
 
   function ordered(kind, sort, t, selfOnly) {
+    const alive = (it) =>
+      snapshot ? snapshot.has(it.data.name) : !deleted.has(it.data.name);
     let list = [...items.values()].filter(
-      (it) => it.kind === kind && !deleted.has(it.data.name),
+      (it) => it.kind === kind && alive(it),
     );
     if (selfOnly) list = list.filter((it) => it.data.is_self);
     if (t && t !== "all" && (sort === "top" || sort === "controversial")) {
@@ -96,7 +105,7 @@ function createReddit(opts = {}) {
       controversial: (it) => (it.i * 31) % 97,
       relevance: (it) => (it.i * 17) % 89,
       comments: (it) => (it.i * 13) % 83,
-    }[sort || "new"];
+    }[o.sameOrder ? "new" : sort || "new"];
     list.sort((a, b) => key(a) - key(b) || a.i - b.i);
     return list.slice(0, o.cap).map((it) => it.data.name);
   }
@@ -106,7 +115,13 @@ function createReddit(opts = {}) {
     const t = params.get("t");
     const cacheKey = `${kind}|${sort}|${t}|${selfOnly}`;
     let names;
-    if (o.cache === "stale") {
+    if (o.cache === "snapshot") {
+      if (!snapshot || Date.now() - snapshotAt > o.snapshotTtlMs) {
+        snapshotAt = Date.now();
+        snapshot = new Set([...items.keys()].filter((n) => !deleted.has(n)));
+      }
+      names = ordered(kind, sort, t, selfOnly).filter((n) => !deleted.has(n));
+    } else if (o.cache === "stale") {
       if (!frozen.has(cacheKey))
         frozen.set(cacheKey, ordered(kind, sort, t, selfOnly));
       names = frozen.get(cacheKey).filter((n) => !deleted.has(n));
@@ -187,7 +202,7 @@ function createReddit(opts = {}) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ data: { name: USER, modhash: MODHASH } }),
+        body: JSON.stringify({ data: { name: USER, modhash } }),
       });
     }
 
@@ -217,8 +232,12 @@ function createReddit(opts = {}) {
 
     if (req.method() === "POST") {
       const form = new URLSearchParams(req.postData() || "");
-      if (form.get("uh") !== MODHASH)
+      if (o.rotateModhashAfter && log.writes.length === o.rotateModhashAfter)
+        modhash = "rotated456";
+      if (form.get("uh") !== modhash) {
+        log.status403 = (log.status403 || 0) + 1;
         return route.fulfill({ status: 403, headers, body: "{}" });
+      }
       if (url.pathname === "/api/del") {
         const name = form.get("id");
         log.writes.push(["del", name]);
@@ -255,6 +274,7 @@ function createReddit(opts = {}) {
   // Every item that at least one listing shows: the most any client can reach.
   function reachable(kind) {
     const out = new Set();
+    snapshot = null;
     for (const sort of ["new", "hot", "top", "controversial"]) {
       for (const t of ["all", ...Object.keys(SPANS)])
         ordered(kind, sort, t, false).forEach((n) => out.add(n));

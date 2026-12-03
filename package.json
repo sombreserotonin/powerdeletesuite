@@ -1,6 +1,6 @@
 {
   "name": "powerdeletesuite",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Bulk edit, delete and export your own Reddit comments and posts.",
   "scripts": {

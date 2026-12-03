@@ -4,23 +4,26 @@ Bulk edit, delete and export your own Reddit comments and posts. It runs in your
 
 This is a fork of [j0be/PowerDeleteSuite](https://github.com/j0be/PowerDeleteSuite), rewritten in version 2.
 
+![The Power Delete Suite panel](docs/screenshot.png)
+
 ## What it does
 
 - **Delete** comments, posts, or both.
 - **Edit** comments and self posts first (to your own text, or a random harmless sentence), so archived copies show the edit rather than the original.
 - **Export** everything that matches your filters as CSV and JSON, with or without changing anything.
-- **Filter** by subreddit (only these, or all except these), score, age, and skip saved, gilded or mod-distinguished items.
+- **Filter** by subreddit (only these, or all except these), score, age, text (contains or doesn't contain a word or phrase), and skip saved, gilded or mod-distinguished items.
 - **Dry run** to see what would happen without changing anything, and a **Stop** button to end a run at any time.
+- **Keep going** for big histories: rechecks every 10 minutes until a pass finds nothing more to delete.
 
 ## How it finds everything
 
 Reddit shows at most about 1000 items in any one listing. To reach further back, the script walks your comments and posts sorted by new, hot, top and controversial (top and controversial across every time range), and searches your posts as well. Each item is handled once, however many listings it appears in.
 
-If the first listing ends before 1000 items, that listing held your whole history, so the script stops there instead of walking the rest. If you have more than 1000 items, some old ones may only become visible after Reddit refreshes its listings: the script tells you when that may be the case, and running it again later picks them up.
+If the first listing ends before 1000 items, that listing held your whole history, so the script stops there instead of walking the rest. If you have more than 1000 items, some old ones may only become visible after Reddit refreshes its listings: the script tells you when that may be the case, and running it again later picks them up. Tick **Keep going** to have it do that by itself: it waits 10 minutes between passes and stops after a pass that deletes nothing. Reddit doesn't document how long its listings take to refresh, so a later manual run can still find more.
 
 ## Rate limits
 
-The script follows Reddit's rate-limit headers (`X-Ratelimit-Remaining` and `X-Ratelimit-Reset`): it works at full speed while your budget lasts, then waits for the window to reset. If Reddit answers "too many requests" or "you are doing that too much", it waits as long as Reddit asks and retries. If Reddit sends no rate-limit headers, it paces itself at one request a second. Listings are read 100 items at a time, the most Reddit allows.
+The script follows Reddit's rate-limit headers (`X-Ratelimit-Remaining` and `X-Ratelimit-Reset`): it works at full speed while your budget lasts, then waits for the window to reset. If Reddit answers "too many requests" or "you are doing that too much", it waits as long as Reddit asks and retries. If Reddit sends no rate-limit headers, it paces itself at one request a second. If your session token changes during a long run, it fetches the new one and carries on. Listings are read 100 items at a time, the most Reddit allows.
 
 ## Install
 
