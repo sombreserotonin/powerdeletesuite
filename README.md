@@ -93,4 +93,4 @@ The whole tool is `powerdeletesuite.js`, a single file with no dependencies. The
 npm test
 ```
 
-Set up with `npm ci && npx playwright install chromium` (Node 18 or later). `npm run lint` checks formatting and syntax; GitHub Actions runs both on every pull request.
+Set up with `npm ci && npx playwright install chromium` (Node 18 or later). `npm run lint` runs Prettier and ESLint. Set `PDS_BROWSER=firefox` to run the tests in Firefox; GitHub Actions runs lint and the tests in both Chromium and Firefox on every pull request.
