@@ -1,0 +1,12 @@
+{
+  "name": "powerdeletesuite",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Bulk edit, delete and export your own Reddit comments and posts.",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}
