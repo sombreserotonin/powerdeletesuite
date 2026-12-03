@@ -21,6 +21,7 @@ function createReddit(opts = {}) {
     snapshotTtlMs: 0,
     sameOrder: false, // every sort gives the same order, so nothing past the cap is reachable
     rotateModhashAfter: 0, // the session token changes after this many writes
+    lockedEvery: 0, // every Nth comment is in a locked thread and can't be edited
     cap: 1000,
     budget: 1000, // requests per rate-limit window
     windowMs: 1000,
@@ -51,6 +52,7 @@ function createReddit(opts = {}) {
         gilded: i % 23 === 0 ? 1 : 0,
         distinguished: sub === "Mine" && i % 5 === 0 ? "moderator" : null,
         archived: i % 40 === 39,
+        locked: o.lockedEvery > 0 && i % o.lockedEvery === 1,
       },
     });
   }
@@ -261,6 +263,10 @@ function createReddit(opts = {}) {
         if (it.data.archived)
           return json({
             json: { errors: [["TOO_OLD", "that's archived", "parent"]] },
+          });
+        if (it.data.locked)
+          return json({
+            json: { errors: [["THREAD_LOCKED", "that thread is locked", ""]] },
           });
         log.writes.push(["edit", name, form.get("text")]);
         if (it.kind === "t1") it.data.body = form.get("text");

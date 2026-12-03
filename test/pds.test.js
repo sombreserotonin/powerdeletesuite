@@ -481,3 +481,40 @@ test("without keep-going, a single pass stops at what Reddit showed", async () =
   assert.equal(reddit.deleted.size, 100);
   assert.match(warn, /Keep going/);
 });
+
+test("an edit Reddit refuses still lets the item be deleted", async () => {
+  const reddit = createReddit({ comments: 60, lockedEvery: 20 });
+  const { stats, errors, context } = await runPds(reddit, async (page) => {
+    await page.check("input[name=deleteComments]");
+    await page.check("input[name=edit]");
+    await page.fill("textarea[name=editText]", "gone");
+    await page.uncheck("input[name=skipSaved]");
+    await page.uncheck("input[name=skipDistinguished]");
+  });
+  await context.close();
+  assert.equal(reddit.deleted.size, 60);
+  assert.equal(errors.length, 3);
+  assert.ok(
+    errors.every((e) =>
+      /edit refused: THREAD_LOCKED.*\(deleted anyway\)/.test(e),
+    ),
+  );
+  assert.equal(
+    stats.edited,
+    60 - 3 - 1,
+    "all but the locked and archived ones",
+  );
+});
+
+test("export-only of a history past the cap says what was not reachable", async () => {
+  const reddit = createReddit({ comments: 1100, budget: 400 });
+  const { page, context } = await runPds(reddit, async (p) => {
+    await p.check("input[name=export]");
+    await p.uncheck("input[name=skipSaved]");
+    await p.uncheck("input[name=skipDistinguished]");
+  });
+  const warn = await page.textContent(".pds-warn");
+  await context.close();
+  assert.match(warn, /data request/);
+  assert.doesNotMatch(warn, /Keep going/);
+});

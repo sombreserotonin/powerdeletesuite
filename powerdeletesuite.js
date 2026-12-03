@@ -434,28 +434,42 @@
 
     const actions = [];
     const original = isComment ? d.body : d.selftext;
+    const deletes = isComment ? plan.deleteComments : plan.deletePosts;
     try {
       if (plan.edit && (isComment || d.is_self) && !d.archived) {
         const text =
           plan.editText ||
           EDIT_STRINGS[Math.floor(Math.random() * EDIT_STRINGS.length)];
         if (text !== original) {
-          if (!plan.dryRun)
-            await request("/api/editusertext", {
-              form: { thing_id: d.name, text },
-            });
-          stats.edited++;
-          actions.push("edited");
+          try {
+            if (!plan.dryRun)
+              await request("/api/editusertext", {
+                form: { thing_id: d.name, text },
+              });
+            stats.edited++;
+            actions.push("edited");
+          } catch (err) {
+            // Reddit refusing an edit (locked thread, removed item) won't change on a retry,
+            // so deleting is still the best outcome. Anything else skips the delete below.
+            if (!(err instanceof PermanentError)) throw err;
+            stats.errors++;
+            ui.error(
+              permalink(d),
+              `edit refused: ${err.message}` +
+                (deletes ? " (deleted anyway)" : ""),
+            );
+            actions.push("edit refused");
+          }
         }
       }
-      if (isComment ? plan.deleteComments : plan.deletePosts) {
+      if (deletes) {
         if (!plan.dryRun) await request("/api/del", { form: { id: d.name } });
         stats.deleted++;
         actions.push("deleted");
       }
     } catch (err) {
       if (err instanceof Stopped) throw err;
-      // An edit that fails stops the delete too, so the original text is never left behind unedited.
+      // A failed edit that might still work later skips the delete, so the original text isn't left behind.
       stats.errors++;
       ui.error(permalink(d), err.message);
       actions.push("error: " + err.message);
@@ -991,14 +1005,16 @@
     p.textContent = `Checked ${stats.seen} items with ${stats.requests} requests in ${mins} min.`;
     done.append(p);
 
-    if (!stopped && !plan.dryRun && stats.deleted > 0 && !app.provenComplete) {
+    if (!stopped && !app.provenComplete) {
       const warn = document.createElement("p");
       warn.className = "pds-warn";
       warn.textContent =
-        "Reddit only shows about 1000 items per listing. If you had more than that, some older items may not have been reachable yet. Run it again later to catch them" +
-        (plan.repeat
-          ? "."
-          : ', or tick "Keep going" to have it recheck by itself.');
+        !plan.dryRun && stats.deleted > 0
+          ? "Reddit only shows about 1000 items per listing. If you had more than that, some older items may not have been reachable yet. Run it again later to catch them" +
+            (plan.repeat
+              ? "."
+              : ', or tick "Keep going" to have it recheck by itself.')
+          : "Reddit only shows about 1000 items per listing and your history looks longer than that, so older items Reddit doesn't list were not checked. Deleting newer items lets older ones surface; for a complete copy of everything, use Reddit's own data request.";
       done.append(warn);
     }
 
