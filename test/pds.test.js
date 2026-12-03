@@ -254,7 +254,7 @@ test("export downloads correct CSV and JSON, even for awkward text", async () =>
     "=SUM(A1)",
   ];
   const reddit = createReddit({ comments: 4, bodies: (i) => awkward[i] });
-  const { page, context } = await runPds(reddit, async (p) => {
+  const { page, context, stats } = await runPds(reddit, async (p) => {
     await p.check("input[name=export]");
     await p.uncheck("input[name=skipSaved]");
     await p.uncheck("input[name=skipDistinguished]");
@@ -280,6 +280,7 @@ test("export downloads correct CSV and JSON, even for awkward text", async () =>
   assert.ok(csv.includes('"He said ""hi"", then left"'));
   assert.ok(csv.includes('"line one\nline two"'));
   assert.ok(csv.includes("\"100% #hashtag 'quoted'\""));
+  assert.equal(stats.exported, 4);
 });
 
 test("recovers from 429 responses", async () => {
@@ -401,4 +402,119 @@ test("bookmarklet, README one-liner and userscript all load the tool from the fo
     });
     await page.click("#pd-delete");
   });
+});
+
+test("a session token that rotates mid-run is fetched again and writes carry on", async () => {
+  const reddit = createReddit({ comments: 50, rotateModhashAfter: 20 });
+  const { errors, context } = await runPds(reddit, async (page) => {
+    await page.check("input[name=deleteComments]");
+    await page.uncheck("input[name=skipSaved]");
+    await page.uncheck("input[name=skipDistinguished]");
+  });
+  await context.close();
+  assert.deepEqual(errors, []);
+  assert.equal(reddit.deleted.size, 50);
+  assert.equal(reddit.log.status403, 1);
+});
+
+test("text filter keeps or drops items by what they say", async () => {
+  const reddit = createReddit({
+    comments: 40,
+    bodies: (i) => (i % 4 === 0 ? `My Secret number ${i}` : `ordinary ${i}`),
+  });
+  const { stats, context } = await runPds(reddit, async (page) => {
+    await page.check("input[name=deleteComments]");
+    await page.uncheck("input[name=skipSaved]");
+    await page.uncheck("input[name=skipDistinguished]");
+    await page.selectOption("select[name=textMode]", "contains");
+    await page.fill("input[name=textQuery]", "secret NUMBER");
+  });
+  await context.close();
+  assert.equal(reddit.deleted.size, 10);
+  assert.ok([...reddit.deleted].every((n) => Number(n.slice(4)) % 4 === 0));
+  assert.equal(stats.reasons.text, 30);
+});
+
+test("keep-going mode rechecks until Reddit stops revealing hidden items", async () => {
+  const reddit = createReddit({
+    comments: 250,
+    cap: 100,
+    cache: "snapshot",
+    snapshotTtlMs: 300,
+    sameOrder: true,
+  });
+  const { page, context } = await runPds(
+    reddit,
+    async (p) => {
+      await p.check("input[name=deleteComments]");
+      await p.uncheck("input[name=skipSaved]");
+      await p.uncheck("input[name=skipDistinguished]");
+      await p.check("input[name=repeat]");
+    },
+    { config: { ...FAST, listingCap: 100, repeatDelayMs: 500 } },
+  );
+  const warn = await page.$(".pds-warn");
+  await context.close();
+  assert.equal(reddit.deleted.size, 250);
+  assert.ok(warn, "still notes that Reddit may surface more later");
+});
+
+test("without keep-going, a single pass stops at what Reddit showed", async () => {
+  const reddit = createReddit({
+    comments: 250,
+    cap: 100,
+    cache: "snapshot",
+    snapshotTtlMs: 60000,
+    sameOrder: true,
+  });
+  const { page, context } = await runPds(
+    reddit,
+    async (p) => {
+      await p.check("input[name=deleteComments]");
+      await p.uncheck("input[name=skipSaved]");
+      await p.uncheck("input[name=skipDistinguished]");
+    },
+    { config: { ...FAST, listingCap: 100 } },
+  );
+  const warn = await page.textContent(".pds-warn");
+  await context.close();
+  assert.equal(reddit.deleted.size, 100);
+  assert.match(warn, /Keep going/);
+});
+
+test("an edit Reddit refuses still lets the item be deleted", async () => {
+  const reddit = createReddit({ comments: 60, lockedEvery: 20 });
+  const { stats, errors, context } = await runPds(reddit, async (page) => {
+    await page.check("input[name=deleteComments]");
+    await page.check("input[name=edit]");
+    await page.fill("textarea[name=editText]", "gone");
+    await page.uncheck("input[name=skipSaved]");
+    await page.uncheck("input[name=skipDistinguished]");
+  });
+  await context.close();
+  assert.equal(reddit.deleted.size, 60);
+  assert.equal(errors.length, 3);
+  assert.ok(
+    errors.every((e) =>
+      /edit refused: THREAD_LOCKED.*\(deleted anyway\)/.test(e),
+    ),
+  );
+  assert.equal(
+    stats.edited,
+    60 - 3 - 1,
+    "all but the locked and archived ones",
+  );
+});
+
+test("export-only of a history past the cap says what was not reachable", async () => {
+  const reddit = createReddit({ comments: 1100, budget: 400 });
+  const { page, context } = await runPds(reddit, async (p) => {
+    await p.check("input[name=export]");
+    await p.uncheck("input[name=skipSaved]");
+    await p.uncheck("input[name=skipDistinguished]");
+  });
+  const warn = await page.textContent(".pds-warn");
+  await context.close();
+  assert.match(warn, /data request/);
+  assert.doesNotMatch(warn, /Keep going/);
 });

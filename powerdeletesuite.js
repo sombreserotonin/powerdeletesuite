@@ -10,7 +10,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2.0.0";
+  const VERSION = "2.1.0";
   const REPO_URL = "https://github.com/sombreserotonin/powerdeletesuite";
 
   const CONFIG = Object.assign(
@@ -22,6 +22,7 @@
       reserve: 2, // requests kept unused in each rate-limit window
       maxRetries: 5,
       maxBackoffMs: 120000,
+      repeatDelayMs: 10 * 60 * 1000, // wait between passes in "keep going" mode
     },
     window.PDS_CONFIG,
   );
@@ -326,15 +327,14 @@
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     };
+    const formBody = () =>
+      new URLSearchParams({ ...form, api_type: "json", uh: app.modhash });
     if (form) {
       init.method = "POST";
-      init.body = new URLSearchParams({
-        ...form,
-        api_type: "json",
-        uh: app.modhash,
-      });
+      init.body = formBody();
     }
 
+    let refreshed = false;
     for (let attempt = 0; ; attempt++) {
       await limiter.wait();
       throwIfStopped();
@@ -353,6 +353,16 @@
           limiter.pause(((data.json.ratelimit || 60) + 1) * 1000);
         } else {
           problem = `HTTP ${res.status}`;
+          // A 403 on a write usually means the session token (modhash) rotated: fetch it again once.
+          if (res.status === 403 && form && !refreshed) {
+            refreshed = true;
+            const me = await fetchMe();
+            if (me) {
+              app.modhash = me.modhash;
+              init.body = formBody();
+              continue;
+            }
+          }
           if (res.status !== 429 && res.status < 500)
             throw new PermanentError(problem);
           const retryAfter = parseFloat(res.headers.get("retry-after"));
@@ -394,6 +404,11 @@
       const older = d.created_utc < filters.dateCutoff;
       if (filters.dateDir === "older" ? !older : older) return "date";
     }
+    if (filters.textMode && filters.textQuery) {
+      const text = `${d.title || ""}\n${d.body || d.selftext || ""}`;
+      const has = text.toLowerCase().includes(filters.textQuery);
+      if (filters.textMode === "contains" ? !has : has) return "text";
+    }
     if (filters.skipSaved && d.saved) return "saved";
     if (filters.skipGilded && d.gilded > 0) return "gilded";
     if (filters.skipDistinguished && d.distinguished) return "distinguished";
@@ -419,34 +434,49 @@
 
     const actions = [];
     const original = isComment ? d.body : d.selftext;
+    const deletes = isComment ? plan.deleteComments : plan.deletePosts;
     try {
       if (plan.edit && (isComment || d.is_self) && !d.archived) {
         const text =
           plan.editText ||
           EDIT_STRINGS[Math.floor(Math.random() * EDIT_STRINGS.length)];
         if (text !== original) {
-          if (!plan.dryRun)
-            await request("/api/editusertext", {
-              form: { thing_id: d.name, text },
-            });
-          stats.edited++;
-          actions.push("edited");
+          try {
+            if (!plan.dryRun)
+              await request("/api/editusertext", {
+                form: { thing_id: d.name, text },
+              });
+            stats.edited++;
+            actions.push("edited");
+          } catch (err) {
+            // Reddit refusing an edit (locked thread, removed item) won't change on a retry,
+            // so deleting is still the best outcome. Anything else skips the delete below.
+            if (!(err instanceof PermanentError)) throw err;
+            stats.errors++;
+            ui.error(
+              permalink(d),
+              `edit refused: ${err.message}` +
+                (deletes ? " (deleted anyway)" : ""),
+            );
+            actions.push("edit refused");
+          }
         }
       }
-      if (isComment ? plan.deleteComments : plan.deletePosts) {
+      if (deletes) {
         if (!plan.dryRun) await request("/api/del", { form: { id: d.name } });
         stats.deleted++;
         actions.push("deleted");
       }
     } catch (err) {
       if (err instanceof Stopped) throw err;
-      // An edit that fails stops the delete too, so the original text is never left behind unedited.
+      // A failed edit that might still work later skips the delete, so the original text isn't left behind.
       stats.errors++;
       ui.error(permalink(d), err.message);
       actions.push("error: " + err.message);
     }
 
     if (plan.export) {
+      stats.exported++;
       app.exported.push({
         type: isComment ? "comment" : "post",
         subreddit: d.subreddit,
@@ -550,16 +580,13 @@
     const complete = new Set();
     for (const source of sources) {
       if (complete.has(source.group)) continue;
-      const deletedBefore = () => app.stats.deleted;
-      const deletedAtSourceStart = deletedBefore();
       for (let i = 0; i < source.combos.length; i++) {
         const [sort, t] = source.combos[i];
         ui.where(
           `${source.label} · ${sort}${t ? " · " + t : ""} (${i + 1}/${source.combos.length})`,
         );
-        const removalsBefore = plan.dryRun
-          ? 0
-          : deletedBefore() - deletedAtSourceStart;
+        const removalsBefore = app.removed[source.group] || 0;
+        const deletedAtStart = app.stats.deleted;
         let result;
         try {
           result = await sweep(source, sort, t, plan);
@@ -568,9 +595,13 @@
           app.stats.errors++;
           ui.error(`${source.label} ${sort} ${t || ""}`, err.message);
           continue;
+        } finally {
+          if (!plan.dryRun)
+            app.removed[source.group] =
+              removalsBefore + app.stats.deleted - deletedAtStart;
         }
         // A full-range listing that ended short of the cap held everything, as long as
-        // nothing was deleted before it was built (Reddit can serve stale listings).
+        // nothing was deleted (in this run) before it was built: Reddit can serve stale listings.
         const fullRange = !t || t === "all";
         if (
           source.capped &&
@@ -635,6 +666,7 @@
       editText: values.editText.trim(),
       export: values.export,
       dryRun: values.dryRun,
+      repeat: values.repeat,
       filters: {
         subMode: values.subMode,
         subs,
@@ -647,6 +679,8 @@
         skipSaved: values.skipSaved,
         skipGilded: values.skipGilded,
         skipDistinguished: values.skipDistinguished,
+        textMode: values.textMode,
+        textQuery: values.textQuery.trim().toLowerCase(),
       },
     };
   }
@@ -654,6 +688,8 @@
   function validate(plan) {
     if (!(plan.deleteComments || plan.deletePosts || plan.edit || plan.export))
       return "Choose at least one action.";
+    if (plan.filters.textMode && !plan.filters.textQuery)
+      return "Enter the text to filter by, or set Text to any.";
     if (plan.filters.scoreOn && !Number.isFinite(plan.filters.scoreNum))
       return "Enter a score to filter by.";
     if (plan.filters.dateOn && !Number.isFinite(plan.filters.dateCutoff))
@@ -705,8 +741,8 @@
 #pds fieldset{border:1px solid #ddd;border-radius:6px;margin:0 0 14px;padding:8px 14px 12px}
 #pds legend{font-weight:bold;padding:0 6px}
 #pds label{display:block;margin:4px 0}#pds input[type=checkbox]{margin-right:6px;vertical-align:-2px}
-#pds input[type=number]{width:70px}#pds textarea{width:100%;min-height:48px;box-sizing:border-box;margin:2px 0 6px}
-#pds input[name=extraSubs]{width:60%}
+#pds input,#pds select,#pds textarea{font-family:inherit;font-size:inherit}#pds input[type=number]{width:70px}#pds textarea{width:100%;min-height:48px;box-sizing:border-box;margin:2px 0 6px}
+#pds input[name=extraSubs],#pds input[name=textQuery]{width:60%}
 #pds .pds-subs{background:#f5f5f5;max-height:220px;overflow-y:auto;padding:6px 10px;margin:4px 0;columns:3}
 #pds .pds-subs label{margin:0}#pds .pds-mod{color:#590;font-weight:bold;margin-left:4px}
 #pds .pds-hint{color:#777}#pds .pds-warn{background:#fff4e0;border-left:3px solid #f90;padding:6px 10px;margin:8px 0}
@@ -746,19 +782,23 @@
     <label><input type="checkbox" name="dateOn">Only items
       <select name="dateDir"><option value="older">older</option><option value="newer">newer</option></select>
       than <input type="number" name="dateDays" min="0" step="any" value="30"> days</label>
+    <label>Text:
+      <select name="textMode"><option value="">any</option><option value="contains">must contain</option><option value="excludes">must not contain</option></select>
+      <input name="textQuery" placeholder="word or phrase, not case sensitive"></label>
     <label><input type="checkbox" name="skipSaved" checked>Skip items I have saved</label>
     <label><input type="checkbox" name="skipGilded">Skip gilded items</label>
     <label><input type="checkbox" name="skipDistinguished" checked>Skip mod-distinguished items</label>
   </fieldset>
   <fieldset><legend>Options</legend>
     <label><input type="checkbox" name="dryRun">Dry run: change nothing, just count and export what would happen</label>
+    <label><input type="checkbox" name="repeat">Keep going: if you have more than 1000 items, check again every 10 minutes until a pass finds nothing more to delete</label>
     <label><input type="checkbox" name="remember" checked>Remember these settings in this browser</label>
   </fieldset>
   <button type="submit">Start</button>
 </form>
 <div class="pds-run" hidden>
-  <div class="pds-where"></div>
-  <div class="pds-activity"></div>
+  <div class="pds-where" role="status" aria-live="polite"></div>
+  <div class="pds-activity" aria-live="polite"></div>
   <div class="pds-stats"></div>
   <div class="pds-controls"><button type="button" class="pds-stop">Stop</button></div>
   <div class="pds-done" hidden></div>
@@ -770,11 +810,19 @@
     ["edited", "Edited"],
     ["deleted", "Deleted"],
     ["ignored", "Skipped by filters"],
+    ["exported", "Exported"],
     ["errors", "Errors"],
     ["requests", "Requests"],
     ["pages", "Pages"],
     ["retries", "Retries"],
+    ["elapsed", "Elapsed"],
   ];
+
+  function clock(ms) {
+    const s = Math.floor(ms / 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  }
 
   const ui = {
     root: null,
@@ -800,7 +848,8 @@
       for (const [key, label] of STAT_LABELS) {
         const div = document.createElement("div");
         const b = document.createElement("b");
-        b.textContent = stats[key];
+        b.textContent =
+          key === "elapsed" ? clock(Date.now() - app.started) : stats[key];
         div.append(b, label);
         if (key === "ignored" && stats.ignored) {
           div.title = Object.entries(stats.reasons)
@@ -877,8 +926,11 @@
       requests: 0,
       pages: 0,
       retries: 0,
+      exported: 0,
       reasons: {},
     };
+    app.removed = {};
+    app.started = Date.now();
     app.handled = new Map();
     app.exported = [];
     app.stopping = false;
@@ -892,11 +944,17 @@
     ui.$(".pds-done").hidden = true;
     ui.$(".pds-errors").textContent = "";
     ui.update();
+    const ticker = setInterval(() => ui.update(), 1000);
 
-    const started = Date.now();
     let stopped = false;
     try {
-      await run(plan);
+      for (let pass = 1; ; pass++) {
+        const deletedBefore = app.stats.deleted;
+        await run(plan);
+        const more = app.stats.deleted > deletedBefore && !app.provenComplete;
+        if (!plan.repeat || plan.dryRun || !more) break;
+        await countdown(CONFIG.repeatDelayMs, pass);
+      }
     } catch (err) {
       if (!(err instanceof Stopped)) {
         app.stats.errors++;
@@ -904,9 +962,22 @@
       }
       stopped = err instanceof Stopped;
     }
+    clearInterval(ticker);
     app.running = false;
     window.removeEventListener("beforeunload", warnOnLeave);
-    finish(plan, stopped, Date.now() - started);
+    finish(plan, stopped, Date.now() - app.started);
+  }
+
+  async function countdown(ms, pass) {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      throwIfStopped();
+      ui.where(
+        `Pass ${pass} done. Checking again in ${clock(until - Date.now())} for items Reddit was hiding.`,
+      );
+      await sleep(Math.min(1000, until - Date.now()));
+    }
+    throwIfStopped();
   }
 
   function warnOnLeave(e) {
@@ -934,11 +1005,16 @@
     p.textContent = `Checked ${stats.seen} items with ${stats.requests} requests in ${mins} min.`;
     done.append(p);
 
-    if (!stopped && !plan.dryRun && stats.deleted > 0 && !app.provenComplete) {
+    if (!stopped && !app.provenComplete) {
       const warn = document.createElement("p");
       warn.className = "pds-warn";
       warn.textContent =
-        "Reddit only shows about 1000 items per listing. If you had more than that, some older items may not have been reachable yet. Run it again later to catch them.";
+        !plan.dryRun && stats.deleted > 0
+          ? "Reddit only shows about 1000 items per listing. If you had more than that, some older items may not have been reachable yet. Run it again later to catch them" +
+            (plan.repeat
+              ? "."
+              : ', or tick "Keep going" to have it recheck by itself.')
+          : "Reddit only shows about 1000 items per listing and your history looks longer than that, so older items Reddit doesn't list were not checked. Deleting newer items lets older ones surface; for a complete copy of everything, use Reddit's own data request.";
       done.append(warn);
     }
 
@@ -1027,6 +1103,16 @@
     showForm();
   }
 
+  async function fetchMe() {
+    try {
+      const res = await fetch("/api/me.json", { credentials: "same-origin" });
+      const me = (await res.json()).data;
+      return me && me.name && me.modhash ? me : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function init() {
     if (!document.getElementById("header-bottom-right")) {
       if (
@@ -1038,22 +1124,15 @@
       }
       return;
     }
-    let me;
-    try {
-      me = await (
-        await fetch("/api/me.json", { credentials: "same-origin" })
-      ).json();
-    } catch {
-      me = null;
-    }
-    if (!me || !me.data || !me.data.name || !me.data.modhash) {
+    const me = await fetchMe();
+    if (!me) {
       alert(
         "Power Delete Suite couldn't find your Reddit login. Log in on old.reddit.com and try again.",
       );
       return;
     }
-    app.user = me.data.name;
-    app.modhash = me.data.modhash;
+    app.user = me.name;
+    app.modhash = me.modhash;
     mount();
   }
 
